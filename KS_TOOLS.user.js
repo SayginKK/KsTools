@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         KS TOOLS PANEL
 // @namespace    KS_TOOLS_PANEL
-// @version      1.100
+// @version      1.101
 // @license      GPL-3.0
 // @description  OtoHasar Dinamik Form Panel / Parça - Manuel ve Çoklu ekleme / Donanim Panel / SBM Tramer no ayırma ve resim indirme / Wp resim indirme / Gelişmiş Hasar Analiz / PDF -> JPG Dönüştürme ve boyutlandırma
 // @author       Saygın
@@ -3637,23 +3637,68 @@
                 }
                 if (ANALIZPANEL_hlt) { setInterval(highlightFields, 500); setInterval(updatePanel, 1000); }
             }
-            const $s = id => document.getElementById(id) || document.getElementsByName(id)[0], trg = (el, v, c = 0) => {
-                if (!el) { return; }
-                c ? el.checked = v : el.value = v;
-                ['input', 'change'].map(e => el.dispatchEvent(new Event(e, { bubbles: 1 })));
-                const a = el.getAttribute(c ? 'onclick' : 'onchange');
-                if (a) try { new unsafeWindow.Function(a)() } catch (e) { ; }
-                if (window.jQuery) unsafeWindow.jQuery(el).trigger('change');
-            };
-            const f = () => {
-                const s = $s('SIRKETMI'), k = $s('KAZA_YERI');
-                s?.addEventListener('change', () => { const o = s.value == 1; trg($s('SIGORTALI_SAHIS_CHECK'), o, 1); trg($s('POLICE_SAHIBI_KIMLIK_TIPI'), o ? 1 : 2); });
-                k?.addEventListener('focus', () => {
-                    const i = $s('HASAR_ILI'), c = $s('HASAR_ILCESI'), t = `${i.options[i.selectedIndex].text} / ${c.options[c.selectedIndex].text}`.replace(/ \/ (--Tümü--|Seçiniz)/g, '');
-                    if (!t.includes("Seçiniz")) { k.value = t; k.dispatchEvent(new Event('change')) }
+			//Özel Tüzel
+            (() => {
+                const $s = id => document.getElementById(id) || document.getElementsByName(id)[0];
+                const fire = (el, t) => el.dispatchEvent(new Event(t, { bubbles: true }));
+                const setCheck = (el, v) => { if (el && el.checked !== v) el.click(); };
+                const setVal = (el, v) => { if (!el) return; el.value = v; fire(el, 'input'); fire(el, 'change'); };
+                const apply = (ozel, n = 0) => {
+                    const chk = $s('SIGORTALI_SAHIS_CHECK'), tip = $s('POLICE_SAHIBI_KIMLIK_TIPI');
+                    const want = ozel ? '1' : '2';
+                    setCheck(chk, ozel);
+                    setVal(tip, want);
+                    if (n < 3) setTimeout(() => { const c = $s('SIGORTALI_SAHIS_CHECK'), t = $s('POLICE_SAHIBI_KIMLIK_TIPI'); if ((c && c.checked !== ozel) || (t && t.value !== want)) apply(ozel, n + 1); }, 300);
+                };
+                document.addEventListener('change', e => { if (e.target && e.target.name === 'SIRKETMI') apply(e.target.value === '1'); });
+                document.addEventListener('focusin', e => {
+                    const k = e.target;
+                    if (!k || k.name !== 'KAZA_YERI') return;
+                    const i = $s('HASAR_ILI'), c = $s('HASAR_ILCESI');
+                    if (!i || !c || i.selectedIndex < 0 || c.selectedIndex < 0) return;
+                    const t = `${i.options[i.selectedIndex].text} / ${c.options[c.selectedIndex].text}`.replace(/ \/ (--Tümü--|Seçiniz)/g, '');
+                    if (!t.includes('Seçiniz')) { k.value = t; fire(k, 'change'); }
                 });
-            };
-            document.readyState == 'complete' ? f() : window.addEventListener('load', f);
+                // ŞALTER
+                const css = document.createElement('style');
+                css.textContent = `
+                .sw-wrap{display:inline-flex;align-items:center;gap:8px;font:13px -apple-system,Segoe UI,Roboto,sans-serif;vertical-align:middle}
+                .sw-wrap span{color:#9ca3af;transition:.2s;cursor:pointer;user-select:none}
+                .sw-wrap span.on{color:#111827;font-weight:600}
+                .sw{position:relative;width:32px;height:18px;background:#cbd5e1;border-radius:18px;cursor:pointer;transition:.2s;flex:none}
+                .sw::after{content:"";position:absolute;top:3px;left:3px;width:12px;height:12px;background:#fff;border-radius:50%;box-shadow:0 1px 3px rgba(0,0,0,.3);transition:.2s}
+                .sw.ozel{background:#6366f1}.sw.ozel::after{left:3px}
+                .sw.tuzel{background:#0ea5e9}.sw.tuzel::after{left:17px}
+                .sw.bos::after{left:10px}`;
+                document.head.appendChild(css);
+                const build = () => {
+                    const sel = $s('SIRKETMI');
+                    if (!sel || sel.dataset.switch) return;
+                    sel.dataset.switch = '1';
+                    sel.style.display = 'none';
+                    const wrap = document.createElement('div'); wrap.className = 'sw-wrap';
+                    const l = document.createElement('span'); l.textContent = 'Özel';
+                    const sw = document.createElement('div'); sw.className = 'sw';
+                    const r = document.createElement('span'); r.textContent = 'Tüzel';
+                    wrap.append(l, sw, r);
+                    sel.insertAdjacentElement('afterend', wrap);
+                    const sync = () => {
+                        const v = sel.value;
+                        sw.className = 'sw ' + (v === '1' ? 'ozel' : v === '2' ? 'tuzel' : 'bos');
+                        l.classList.toggle('on', v === '1');
+                        r.classList.toggle('on', v === '2');
+                    };
+                    const set = v => { if (sel.value === v) return; sel.value = v; fire(sel, 'input'); fire(sel, 'change'); sync(); };
+                    sw.onclick = () => set(sel.value === '1' ? '2' : '1');
+                    l.onclick = () => set('1');
+                    r.onclick = () => set('2');
+                    sel.addEventListener('change', sync);
+                    setInterval(sync, 1000);
+                    sync();
+                };
+                const init = () => { build(); new MutationObserver(build).observe(document.body, { childList: true, subtree: true }); };
+                document.readyState === 'complete' ? init() : window.addEventListener('load', init);
+            })();
         }
         // Klasör Aç butonu + Tramer Dosya No alanı + Kati Rapor indirme
         if (OTOFILE && loc("otohasar")) {
@@ -5369,8 +5414,8 @@
                         modelYili = docEks.querySelector('#HAS_MODEL_YILI')?.value || docEks.querySelector('#MODEL_YILI')?.value || '';
                     }
                     //if (modelYili && modelYili !== '-1' && modelYili !== '0') { setField('input[name="MODEL_YILI"]', modelYili); } yıl hata verince dosya imzalanamıyormuş ? peki
-                    //setField('input[name="SASI_NO"]', sasiNo);
-                    //setField('input[name="MOTOR_NO"]', motorNo);
+                    setField('input[name="SASI_NO"]', sasiNo);
+                    setField('input[name="MOTOR_NO"]', motorNo);
                     setField('input[name="MAGDUR_KIMLIK_NO"]', mernisNo);
                     const magdurKimlikTuru = mernisNo.length === 11 ? '1' : '2';
                     setSelect('select[name="MAGDUR_KIMLIK_TURU"]', magdurKimlikTuru);
@@ -5388,11 +5433,81 @@
                         document.querySelector('input[name="TAMIRHANE_VERGI_NO"]')?.dispatchEvent(new Event('blur'));
                         document.querySelector('input[name="EKSPERTIZ_YERI_KIMLIK_NO"]')?.dispatchEvent(new Event('blur'));
                     }
-                    // ── Kaynak 4: İl ─────────────────────────────────────────────────
-                    const hasarIlSel = docEks.querySelector('#HASAR_ILI'), hasarIlVal = hasarIlSel?.value ?? '', hasarIlAdi = hasarIlSel ? hasarIlSel.options[hasarIlSel.selectedIndex].text.trim() : '';
-                    if (hasarIlAdi) { setSelectByText('select[name="EKSPERTIZ_YERI_IL_KOD"]', hasarIlAdi); setSelectByText('select[name="TAMIRHANE_IL_KODU"]', hasarIlAdi); }
-                    // ── Kaynak 4: İlçe ───────────────────────────────────────────────
-                    // TODO: ilçe kaynağı bulununca buraya eklenecek
+// ── Kaynak 4: Servis İl + İlçe (Vergi Dairesi → ilçe listesi eşleştirme) ──
+const trNorm = s => (s || '').toLocaleUpperCase('tr-TR').replace(/[^A-ZÇĞİIÖŞÜ ]/g, '').trim();
+
+function fetchIlce(ilNo) {
+    return new Promise(resolve => {
+        GM_xmlhttpRequest({
+            method: 'GET',
+            url: `${BASE}/eks/sdata_ilce.php?ilkod=${ilNo}&alan=1`,
+            overrideMimeType: 'text/html; charset=iso-8859-9',
+            onload: r => {
+                const out = [];
+                const re = /doldur\('([^']+)','(\d+)','1'\)/g;
+                let m;
+                while ((m = re.exec(r.responseText))) { out.push({ ilNo, ad: m[1], kod: m[2] }); }
+                resolve(out);
+            },
+            onerror: () => resolve([]),
+        });
+    });
+}
+async function ilceListesi(ilNo) {
+    const key = 'ks_ilce_il_' + ilNo;
+    try { const c = localStorage.getItem(key); if (c) { return JSON.parse(c); } } catch (e) {}
+    const liste = await fetchIlce(ilNo);
+    if (liste.length) { try { localStorage.setItem(key, JSON.stringify(liste)); } catch (e) {} }
+    return liste;
+}
+
+// ── Servis il/ilçe + tamirhane adı ──
+const vergiNo2 = docEks.querySelector('input[name="VERGI_NO"]')?.value ?? '';
+const servisTel = docEks.querySelector('input[name="SERVIS_TEL"]')?.value
+    || docEks.querySelector('input[name="EKSPERTIZ_YERI_TEL"]')?.value || '';
+const servisId = docEks.querySelector('input[name="SERVIS_ID"]')?.value ?? '';
+const onayNo = docEks.querySelector('input[name="ONAY_NO"]')?.value ?? '';
+let servisYer = null;
+try {
+    if (vergiNo2) {
+        const satirlar = servisSatirlari(await servisAra(servisTel, vergiNo2, onayNo, sigortaSekliVal));
+        kslog("OTOHASAR SBM", `Servis araması: ${satirlar.length} satır`);
+        servisYer = satirlar.find(s => servisId && s.servisId === servisId) || satirlar[0] || null;
+    }
+} catch (e) { kslog("OTOHASAR SBM", "Servis arama hatası: " + e.message); }
+
+// Tamirhane adı (SERVIS_ADI boşsa aramadaki ad)
+const tamirAdi = servisAdi || servisYer?.ad || '';
+['TAMIRHANE_SUBE_ADI', 'TAMIRHANE_ADI', 'TAMIRHANE_UNVAN', 'TAMIRHANE_AD_UNVAN', 'EKSPERTIZ_YERI_AD_UNVAN']
+    .forEach(n => setField(`input[name="${n}"]`, tamirAdi));
+
+if (servisYer && servisYer.il && servisYer.ilce) {
+    const ilOpt = Array.from(document.querySelector('select[name="TAMIRHANE_IL_KODU"]')?.options ?? [])
+        .find(o => trNorm(o.text) === servisYer.il);
+    if (ilOpt) {
+        const ilNo = parseInt(ilOpt.value, 10);
+        const harita = await ilceListesi(ilNo);          // tek istek, önbellekli
+        const ilce = harita.find(x => trNorm(x.ad) === servisYer.ilce)
+            || harita.find(x => trNorm(x.ad).includes(servisYer.ilce) || servisYer.ilce.includes(trNorm(x.ad)));
+        // önce il (onchange=bosalt ilçeyi temizliyor), sonra ilçe
+        setSelect('select[name="TAMIRHANE_IL_KODU"]', String(ilNo));
+        setSelect('select[name="EKSPERTIZ_YERI_IL_KOD"]', String(ilNo));
+        await new Promise(r => setTimeout(r, 300));
+        if (ilce) {
+            setField('input[name="TAMIRHANE_ILCE_KODU"]', ilce.kod);
+            setField('input[name="TAMIRHANE_ILCE_STR"]', ilce.ad);
+            setField('input[name="EKSPERTIZ_YERI_ILCE_KOD"]', ilce.kod);
+            setField('input[name="EKSPERTIZ_YERI_ILCE_STR"]', ilce.ad);
+        } else {
+            kslog("OTOHASAR SBM", `İlçe kodu bulunamadı: ${servisYer.il} / ${servisYer.ilce}`);
+        }
+    } else {
+        kslog("OTOHASAR SBM", `İl listede yok: ${servisYer.il}`);
+    }
+} else {
+    kslog("OTOHASAR SBM", "Servis aramasından il/ilçe alınamadı");
+}
+
                     // ── Sabit değerler ───────────────────────────────────────────────
                     const aracKiralikHayir = document.querySelector('input[name="ARAC_KIRALIKMI"][value="0"]'); if (aracKiralikHayir) { aracKiralikHayir.checked = true; }
                     const emKemeriHayir = document.querySelector('input[name="EMNIYET_KEMERI_KITLENMISMI"][value="0"]'); if (emKemeriHayir) { emKemeriHayir.checked = true; }
@@ -5400,7 +5515,28 @@
                     const kismiHasar = document.querySelector('input[name="PERT_CEKME_HURDA"][value="4"]'); if (kismiHasar) { kismiHasar.checked = true; }
                     setSelect('select[name="HASARLI_BOLGE_SEBEP_NO"]', '0');
                     setSelect('select[name="KAZA_OLUS_SEKLI"]', '4');
-                    setSelect('select[name="HASAR_NEDENI"]', '20');
+// Hasar nedeni: Sompo'da 20 varsa onu, yoksa (Orient) "ÇARPMA" içeren seçeneği seç
+const hnSel = document.querySelector('select[name="HASAR_NEDENI"]');
+if (hnSel) {
+    const hnOpt = Array.from(hnSel.options).find(o => o.value === '20')
+        || Array.from(hnSel.options).find(o => o.text.toLocaleUpperCase('tr-TR').includes('ÇARPMA'));
+    if (hnOpt) { setSelect('select[name="HASAR_NEDENI"]', hnOpt.value); }
+}
+
+// Kullanım şekli
+const kullanimEl = ['KULLANIM_SEKLI', 'HAS_KULLANIM_SEKLI', 'KULLANIM_TARZI']
+    .map(n => docEks.querySelector(`[name="${n}"]`))
+    .find(el => el && el.value && el.value !== '-1');
+const kullanimMetin = kullanimEl
+    ? trNorm((kullanimEl.tagName === 'SELECT' ? kullanimEl.options[kullanimEl.selectedIndex]?.text : '') + ' ' + kullanimEl.value)
+    : '';
+let kullanimDeger = 'HUSUSI';   // kaynak yoksa varsayılan
+if (kullanimMetin.includes('RESM')) { kullanimDeger = 'RESMI'; }
+else if (kullanimMetin.includes('TICAR') || kullanimMetin.includes('TİCAR')) { kullanimDeger = 'TICARI'; }
+setSelect('select[name="KULLANIM_SEKLI"]', kullanimDeger);
+
+// Şube adı: servis adıyla doldur
+setField('input[name="TAMIRHANE_SUBE_ADI"]', servisAdi);
                     // ── Yeni kaynak eklemek için ──────────────────────────────────────
                     /*const extraHtml = await fetchPage(`${BASE}/eks/sayfa.php?id=${id}`), docExtra  = parseHtml(extraHtml);
                     setField('input[name="HEDEF_ALAN"]', docExtra.querySelector('#KAYNAK_ID')?.value); */
@@ -5440,6 +5576,7 @@
                 setBg('select[name="ARAC_TARIFE_GRUP_KODU"]', isEmpty('select[name="ARAC_TARIFE_GRUP_KODU"]'));
                 setBg('select[name="KAZA_TIPI"]', isEmpty('select[name="KAZA_TIPI"]'));
                 setBg('select[name="ZABITLI_BEYANLI"]', isEmpty('select[name="ZABITLI_BEYANLI"]'));
+				setBg('select[name="KULLANIM_SEKLI"]', isEmpty('select[name="KULLANIM_SEKLI"]'));
                 // ── Radio alanlar ─────────────────────────────────────────────────
                 const pertChecked = document.querySelector('input[name="PERT_CEKME_HURDA"]:checked'), pertTd = document.querySelector('input[name="PERT_CEKME_HURDA"]')?.closest('td');
                 if (pertTd) { pertTd.style.backgroundColor = pertChecked ? OK : WARNING; }
@@ -6759,7 +6896,7 @@
                 SKAYIT: ['219'], GAZETE: ['202'], FAAL: ['190'], IRSALIYE: ['26'],
                 NUFUS: ['2'], DIGER: ['12'], ONARIM_SONRASI: ['6'],
                 MUTABAKAT: ['211', '28'], MUVAFAKAT: ['111'], IBRA: ['33'],
-                ALKOL: ['4'], RAYIC: ['231', '184'], TRAMER: ['230', '229', '228', '230'],
+                ALKOL: ['4'], RAYIC: ['602','231', '184'], TRAMER: ['230', '229', '228', '230'],
                 VERGI: ['9', '221'], MASAK: ['248'], MESLEK: [''], KANTAR: [''], MUAYENE: [''], TELEFON: ['']
             };
             const atlas = {
@@ -6769,7 +6906,7 @@
                 IRSALIYE: ['26', '220', '41'], NUFUS: ['2', '213'], DIGER: ['12'],
                 ONARIM_SONRASI: ['6'], MUTABAKAT: ['211', '28'],
                 MUVAFAKAT: ['111', '56', '57', '101', '130'], IBRA: ['33', '132', '212'],
-                ALKOL: ['4'], RAYIC: ['184'], TRAMER: ['', '', '', ''],
+                ALKOL: ['4'], RAYIC: ['602','184'], TRAMER: ['', '', '', ''],
                 VERGI: ['9', '221', '208', '62'], MASAK: [''],
                 IHRACAT_REFAKAT: ['133'], TASIT_BELGESI: ['177'], MESLEK: [''], KANTAR: [''], MUAYENE: [''], TELEFON: ['']
             };
@@ -6779,7 +6916,7 @@
                 SICIL: ['40'], SKAYIT: ['12'], GAZETE: ['40'], FAAL: ['65'],
                 IRSALIYE: ['70'], NUFUS: ['2'], DIGER: ['12'], ONARIM_SONRASI: ['6'],
                 MUTABAKAT: ['28'], MUVAFAKAT: ['39', '79'], IBRA: ['33'], ALKOL: ['4'],
-                RAYIC: ['49', '184'], TRAMER: ['48', '48', '210', '48'], VERGI: ['9'], MASAK: ['162'], MESLEK: ['12'], KANTAR: [''], MUAYENE: [''], TELEFON: ['']
+                RAYIC: ['602','49', '184'], TRAMER: ['48', '48', '210', '48'], VERGI: ['9'], MASAK: ['162'], MESLEK: ['12'], KANTAR: [''], MUAYENE: [''], TELEFON: ['']
             };
             const hepiyi = {
                 EHLİYET: ['1', '195', '239', '196'], RUHSAT: ['7', '92', '238'], KTT: ['174', '237', '96', '224', '11', '22', '122', '169'],
@@ -6790,7 +6927,7 @@
                 DIGER: ['12', '243'], ONARIM_SONRASI: ['6'],
                 MUTABAKAT: ['211', '247', '28'], MUVAFAKAT: ['35', '111', '56', '57', '101', '130'],
                 IBRA: ['33', '132', '212'], ALKOL: ['4'],
-                RAYIC: ['231', '184', '225', '234'], TRAMER: ['230', '229', '228', '233'],
+                RAYIC: ['602','231', '184', '225', '234'], TRAMER: ['230', '229', '228', '233'],
                 VERGI: ['9', '221', '136'], MASAK: ['248'], MESLEK: ['129'], KANTAR: ['173'], MUAYENE: [''], TELEFON: ['']
             };
             const ankara = {
@@ -6806,7 +6943,7 @@
                 BEYAN: ['6'], ZABIT: ['5', '23', '22', '11'], POLICE: ['3'], IMZA: ['8'],
                 SICIL: [''], SKAYIT: [''], GAZETE: [''], FAAL: [''], IRSALIYE: ['26'], NUFUS: ['2'],
                 DIGER: ['12'], ONARIM_SONRASI: ['6'], MUTABAKAT: ['28'], MUVAFAKAT: ['35'], IBRA: ['33'], ALKOL: ['4'],
-                RAYIC: ['36', '38'], TRAMER: ['', '', '', ''], VERGI: ['9'], MASAK: [''], MESLEK: [''], KANTAR: [''], MUAYENE: [''], TELEFON: ['']
+                RAYIC: ['602','36', '38'], TRAMER: ['', '', '', ''], VERGI: ['9'], MASAK: [''], MESLEK: [''], KANTAR: [''], MUAYENE: [''], TELEFON: ['']
             };
             const unico = {
                 // [Genel / Varsayılan, Mağdur, Sigortalı]
@@ -6829,7 +6966,7 @@
                 MUVAFAKAT: ['99', '190'], // 99: MUVAFFAKAT, 190: MAĞDURUN MUVAFFAKATI
                 IBRA: ['77', '33', '35'], // 77: İBRANAME, 33: Teslim İbra ve Temlik Belgesi, 35: Hasar Bildirim Ve Taahhüt Belgesi
                 ALKOL: ['4', '104'], // 4: Alkol Raporu, 104: SİGORTALININ ALKOL RAPORU
-                RAYIC: ['207', '602', '84'], // 207: RAYİÇ DEĞER FORMU, 602: ONLİNE PLATFORMLARDAKİ GÜNCEL SATIŞ İLANLARI, 84: KM ZEYLİ
+                RAYIC: ['602', '207', '84'], // 207: RAYİÇ DEĞER FORMU, 602: ONLİNE PLATFORMLARDAKİ GÜNCEL SATIŞ İLANLARI, 84: KM ZEYLİ
                 TRAMER: ['197', '209', '209', '197'], // 197: TRAMER EVRAKLARI, 209: TRAMER GEÇMİŞ HASAR SORGUSU, 600: SBM KESİN RAPORU, 601: SBM ÖN RAPORU
                 VERGI: ['201', '9', '92'], // 201: VERGİ LEVHASI, 9: Vergi Levhası (Şirketler İçin), 92: MAĞDUR VERGİ KİMLİK BELGESİ
                 MASAK: ['150'], // 150: MASAK EVRAKLARI
@@ -6859,7 +6996,7 @@
                 MUVAFAKAT: ['67', '181'], // 67: MUVAFFAKAT YAZISI, 181: TAAHHÜT BELGESİ
                 IBRA: ['167', '184', '95'], // 167: İBRANAME, 184: TESLİM TEMLİK VE İBRA, 95: FERAGATNAME
                 ALKOL: ['39'], // 39: ALKOL RAPORU
-                RAYIC: ['247', '602'], // 247: PİYASA RAYİÇ ÇALIŞMALARI, 602: ONLİNE PLATFORMLARDAKİ GÜNCEL SATIŞ İLANLARI
+                RAYIC: ['602', '247'], // 247: PİYASA RAYİÇ ÇALIŞMALARI, 602: ONLİNE PLATFORMLARDAKİ GÜNCEL SATIŞ İLANLARI
                 TRAMER: ['259', '259', '259', '253'], // 259: TRAMER SORGULAMA BELGESİ, 253: SBM SONUÇ BELGESİ
                 VERGI: ['149', '75'], // 149: VERGİ LEVHASI, 75: VERGİ BORCU OLMADIĞINA DAİR YAZI
                 MASAK: ['285'], // 285: MASAK TÜZEL VE GERÇEK BEYAN FORMU
@@ -6889,7 +7026,7 @@
                 MUVAFAKAT: ['39', '52'], // 39: Muvafakatname, 52: Taahhütname
                 IBRA: ['33', '33', '208'], // 33: İbraname ve Teslim Temlik & Hasar Beyannamesi, 208: Feragatname
                 ALKOL: ['4'], // 4: Alkol Raporu
-                RAYIC: ['49', '602'], // 49: Rayiç Çalışması, 602: Online platformlardaki güncel satış ilanları
+                RAYIC: ['602', '49'], // 49: Rayiç Çalışması, 602: Online platformlardaki güncel satış ilanları
                 TRAMER: ['48', '48', '210', '48'], // 48: Tramer Kontrolü, 132: Araç Geçmiş Bilgileri, 210: Ağır Hasar Sorgusu
                 VERGI: ['9', '148'], // 9: Vergi Levhası, 148: Vergi dairesinden temiz yazısı
                 MASAK: ['162'], // 162: MASAK (imza sirküleri, vergi levhası, sicil gazetesi, faaliyet belgesi)
@@ -6919,7 +7056,7 @@
                 MUVAFAKAT: [''], // eşleşen evrak yok
                 IBRA: ['33'], // 33: Teslim İbra ve Temlik Belgesi
                 ALKOL: ['4'], // 4: Alkol Raporu
-                RAYIC: ['84', '602', '133'], // 84/133: ARAÇ PİYASA RAYİÇ ARAŞTIRMASI (aynı isim, farklı kod), 602: ONLİNE PLATFORMLARDAKİ GÜNCEL SATIŞ İLANLARI
+                RAYIC: ['602', '84', '133'], // 84/133: ARAÇ PİYASA RAYİÇ ARAŞTIRMASI (aynı isim, farklı kod), 602: ONLİNE PLATFORMLARDAKİ GÜNCEL SATIŞ İLANLARI
                 TRAMER: [''], // 600: SBM EKSPERTIZ KESIN RAPORU, 601: SBM EKSPERTIZ ON RAPORU
                 VERGI: ['9'], // 9: Vergi Levhası (Şirketler İçin)
                 MASAK: ['122'], // 122: Masak Formu
@@ -6949,7 +7086,7 @@
                 MUVAFAKAT: ['35'], // 35: Hasar Bildirim Ve Taahhüt Belgesi
                 IBRA: ['33'], // 33: Teslim İbra ve Temlik Belgesi
                 ALKOL: ['4'], // 4: Alkol Raporu
-                RAYIC: ['603', '602'], // 603: PİYASA RAYİÇ SORGUSU, 602: ONLİNE PLATFORMLARDAKİ GÜNCEL SATIŞ İLANLARI
+                RAYIC: ['602', '603'], // 603: PİYASA RAYİÇ SORGUSU, 602: ONLİNE PLATFORMLARDAKİ GÜNCEL SATIŞ İLANLARI
                 TRAMER: ['', '', '', ''], // 601: SBM EKSPERTIZ ON RAPORU (SORGU), 72: Geçmiş Hasar Tespiti, 600: SBM EKSPERTIZ KESIN RAPORU (SONUÇ)
                 VERGI: ['9'], // 9: Vergi Levhası Şirketler için
                 MASAK: ['60'], // 60: Masak Evrakları
@@ -6979,7 +7116,7 @@
                 MUVAFAKAT: ['35'], // 35: Hasar Bildirim Ve Taahhüt Belgesi
                 IBRA: ['33'], // 33: Teslim İbra ve Temlik Belgesi
                 ALKOL: ['4'], // 4: Alkol Raporu
-                RAYIC: ['59', '602'], // 59: ARAÇ PİYASA RAYİÇ GÖRSELİ, 602: ONLİNE PLATFORMLARDAKİ GÜNCEL SATIŞ İLANLARI
+                RAYIC: ['602','59'], // 59: ARAÇ PİYASA RAYİÇ GÖRSELİ, 602: ONLİNE PLATFORMLARDAKİ GÜNCEL SATIŞ İLANLARI
                 TRAMER: ['', '', '', ''], // 601: SBM EKSPERTIZ ON RAPORU (SORGU), 60: ARAÇ GEÇMİŞ HASAR GÖRSELİ/RAPORU (geçmiş hasar + ağır hasar), 600: SBM EKSPERTIZ KESIN RAPORU (SONUÇ)
                 VERGI: ['9'], // 9: Vergi Levhası (Şirketler İçin)
                 MASAK: ['72'], // 72: MASAK EVRAKLARI
@@ -7009,7 +7146,7 @@
                 MUVAFAKAT: ['35'], // 35: Hasar Bildirim Ve Taahhüt Belgesi
                 IBRA: ['33'], // 33: Teslim İbra ve Temlik Belgesi
                 ALKOL: ['4'], // 4: Alkol Raporu
-                RAYIC: ['47', '602'], // 47: Rayiç Araştırması, 602: ONLİNE PLATFORMLARDAKİ GÜNCEL SATIŞ İLANLARI
+                RAYIC: ['602','47'], // 47: Rayiç Araştırması, 602: ONLİNE PLATFORMLARDAKİ GÜNCEL SATIŞ İLANLARI
                 TRAMER: ['36', '36', '36', '36'], // 601: SBM EKSPERTIZ ON RAPORU, 36: Tramer Sonuç Bilgisi, 600: SBM EKSPERTIZ KESIN RAPORU
                 VERGI: ['9'], // 9: Vergi Levhası (Şirketler İçin)
                 MASAK: [''], // eşleşen evrak yok
@@ -8266,14 +8403,26 @@
             const runner = setInterval(fillAction, 250); window.addEventListener('load', () => { setTimeout(() => clearInterval(runner), 4000); });
             document.addEventListener('readystatechange', () => { if (document.readyState === 'complete') fillAction(); });
         }
-		if (SBM && loc("online.sbm.org.tr")) {
-			(function () {
-			    if (location.hostname !== 'online.sbm.org.tr') return;
-			    const ARALIK_DK = 4;
-			    function canliTut() { fetch(location.href, { credentials: 'include', cache: 'no-store' }).catch(() => { }); ['mousemove', 'keydown', 'scroll'].forEach((t) => { document.dispatchEvent(new Event(t, { bubbles: true })); }); }
-			    setInterval(canliTut, ARALIK_DK * 60 * 1000);
-			})();
-		}
+        if (SBM && loc("online.sbm.org.tr")) {
+            (function () {
+                if (location.hostname !== 'online.sbm.org.tr') return;
+                const ARALIK_DK = 4;
+                const KONTROL_MS = 30 * 1000;
+                let sonHareket = Date.now();
+                let sonPing = 0;
+                ['mousemove', 'mousedown', 'keydown', 'wheel', 'scroll', 'touchstart', 'click'].forEach((t) => { window.addEventListener(t, (e) => { if (e.isTrusted) sonHareket = Date.now(); }, { capture: true, passive: true }); });
+                function canliTut() {
+                    fetch(location.href, { credentials: 'include', cache: 'no-store' }).catch(() => { });
+                    ['mousemove', 'keydown', 'scroll'].forEach((t) => { document.dispatchEvent(new Event(t, { bubbles: true })); });
+                    sonPing = Date.now();
+                }
+                setInterval(() => {
+                    const simdi = Date.now();
+                    const sonOlay = Math.max(sonHareket, sonPing);
+                    if (simdi - sonOlay >= ARALIK_DK * 60 * 1000) canliTut();
+                }, KONTROL_MS);
+            })();
+        }
         // Sbm Hızlı Seçim
         if (SBM && loc("online.sbm.org.tr") && loc("trm-police/genelSorguEksper")) {
             GM_addStyle(`
@@ -8775,6 +8924,27 @@ fieldsetBody.insertBefore(container, fieldsetBody.firstChild);
             if (renk) tr.style.setProperty('background-color', renk, 'important');
             else tr.style.removeProperty('background-color');
         };
+		// ── SBM: sorgu.sbm → "Sigortalı Adına" otomatik seçim ──
+		if (SBM && loc("online.sbm.org.tr") && loc("trm-ktt/giris/sorgu.sbm")) {
+		    const ksSigortaliSec = () => {
+		        const radio = document.getElementById('ihbarPoliceSorguBilgileriForm.eksperGirisTuru1');
+		        if (!radio) return false;
+		        if (!radio.checked) {
+		            radio.checked = true;
+		            radio.dispatchEvent(new Event('click', { bubbles: true }));
+		            radio.dispatchEvent(new Event('change', { bubbles: true }));
+		        }
+		        return true;
+		    };
+
+		    // Sayfa geç yüklenirse / dinamik gelirse diye kısa süre dene
+		    if (!ksSigortaliSec()) {
+		        let deneme = 0;
+		        const t = setInterval(() => {
+		            if (ksSigortaliSec() || ++deneme > 40) clearInterval(t);
+		        }, 250);
+		    }
+		}
         // sıralama
         if (SBM && loc("online.sbm.org.tr") && loc("eksper/kolayGiris/list.sbm")) {
 
@@ -9303,6 +9473,7 @@ fieldsetBody.insertBefore(container, fieldsetBody.firstChild);
                 radioTdButon('kaskoPoliceSec', '#d5f5e3', '#1e8449', '#a9dfbf', '#145a32');
 
                 function selectTdButon(selectEl, renkAcik, renkKoyu, renkBorderAcik, renkBorderKoyu) {
+					if (!selectEl) return;
                     const container = selectEl.closest('.field-controls') || selectEl.parentElement;
                     if (!container) return;
                     selectEl.style.display = 'none';
@@ -9368,6 +9539,7 @@ fieldsetBody.insertBefore(container, fieldsetBody.firstChild);
                     selectEl.addEventListener('change', updateButonlar);
                     updateButonlar();
                 }
+
                 selectTdButon(document.querySelector('#ihbarPoliceSorguBilgileriForm\\.ihbarlaIlgiliUrun'), '#d6eaf8', '#2e86c1', '#aed6f1', '#1a5276');
                 selectTdButon(document.querySelector('#ihbarPoliceSorguBilgileriForm\\.eksperiOlunanPlaka'), '#d5f5e3', '#1e8449', '#a9dfbf', '#145a32');
             }
@@ -10738,7 +10910,8 @@ fieldsetBody.insertBefore(container, fieldsetBody.firstChild);
                     if (sig) steps.push({ url: sig.href, tabs: ['trafikPolice'] });
                     if (biz) steps.push({ url: biz.href, tabs: ['trafikHasar', 'ktt', 'agir'], deger: true, degerYok: true });
                 } else if (tip === 'deger') {
-                    if (biz) steps.push({ url: biz.href, tabs: [], deger: true, degerYok: true });
+                    //if (biz) steps.push({ url: biz.href, tabs: [], deger: true, degerYok: true });
+                    steps.push({ tabs: [], deger: true, degerYok: true });
                 } else if (sig) {
                     steps.push({ url: sig.href, tabs: ['kaskoPolice', 'kaskoHasar', 'agir', 'ktt'] });
                 }
@@ -11133,13 +11306,18 @@ fieldsetBody.insertBefore(container, fieldsetBody.firstChild);
                 return raw.trim();
             }
             const SIRKET_LISTESI = ['ACNTURK SİGORTA', 'AK SİGORTA', 'ALLIANZ SİGORTA', 'ANA SİGORTA', 'ANADOLU SİGORTA', 'ANKARA SİGORTA', 'AREX SİGORTA', 'ATLAS MUTUEL SİGORTA', 'ATRADIUS SİGORTA', 'AVEON GLOBAL SİGORTA', 'AXA (GS) SİGORTA', 'AXA SİGORTA', 'BEREKET KATILIM SİGORTA', 'BEREKET SİGORTA', 'BNP CARDIF SİGORTA', 'CHUBB EUROPEAN SİGORTA', 'COFACE SİGORTA', 'CORPUS SİGORTA', 'DOĞA SİGORTA', 'EGE SİGORTA', 'EMAA SİGORTA', 'ERGO SİGORTA', 'ETHICA SİGORTA', 'EULER HERMES SİGORTA', 'EUREKO SİGORTA', 'FİBA SİGORTA', 'GIG SİGORTA', 'GLOBAL WORLD SİGORTA', 'GRI SİGORTA', 'GULF SİGORTA(ESKİ)', 'GÜVEN SİGORTA', 'HALK SİGORTA', 'HDI KATILIM SİGORTA', 'HDI SİGORTA', 'HEPİYİ SİGORTA', 'HÜR SİGORTA', 'KORU SİGORTA', 'LIBERTY SİGORTA', 'MAGDEBURGER SİGORTA', 'MAPFRE SİGORTA', 'MELLCE SİGORTA', 'NEOVA KATILIM SİGORTA', 'ORIENT SİGORTA', 'ORYM SİGORTA', 'PANDI SİGORTA', 'PRİVE SİGORTA', 'QUICK SİGORTA', 'RAY SİGORTA', 'REFERANS SİGORTA', 'SOMPO SİGORTA', 'TURKCELL DIJITAL SİGORTA', 'TÜRK NİPPON SİGORTA', 'TÜRKİYE KATILIM SİGORTA', 'TÜRKİYE SİGORTA', 'TÜRKİYE SİGORTA (TS)', 'UNICO SİGORTA', 'VHV ALLGEMEINE SİGORTA', 'YAPI KREDİ SİGORTA', 'ZURICH SİGORTA', 'ZİRAAT SİGORTA', 'ŞEKER SİGORTA'];
-            const SIRKET_STOP = new Set(['SİGORTA', 'ANONİM', 'ŞİRKETİ', 'A.Ş.', 'A.Ş', 'AŞ', 'T.A.Ş.', 'TAŞ']);
-            function normSirket(s) {
-                return (s || '').toLocaleUpperCase('tr-TR')
-                    .replace(/\(ESKİ\)/g, ' ')
-                    .replace(/SİGORTA/g, ' ')
-                    .split(/\s+/).filter((t) => t && !SIRKET_STOP.has(t)).join(' ');
-            }
+const SIRKET_STOP = new Set(['SİGORTA', 'ANONİM', 'ŞİRKETİ', 'A.Ş.', 'A.Ş', 'AŞ', 'T.A.Ş.', 'TAŞ',
+    'SINIRLI', 'SORUMLU', 'KOOPERATİFİ', 'MUTUEL']);
+
+function normSirket(s) {
+    const n = (s || '').toLocaleUpperCase('tr-TR')
+        .replace(/\(ESKİ\)/g, ' ')
+        .replace(/SİGORTA/g, ' ')
+        .split(/\s+/).filter((t) => t && !SIRKET_STOP.has(t)).join(' ');
+    // Atlas'ın tüm yazım biçimleri tek isme insin
+    if (/\bATLAS\b/.test(n)) return 'ATLAS';
+    return n;
+}
             const SIRKET_INDEX = (() => {
                 const keys = SIRKET_LISTESI.map(normSirket);
                 return keys.map((key) => {
@@ -11391,7 +11569,16 @@ else if (item.customType === 'sirketKisa') {
                     });
                 });
             }
-
+function restoreToggles(panel) {
+    const key = editKey();
+    if (!key || panel.dataset.toggleKey === key) return; // dosya başına bir kez
+    panel.dataset.toggleKey = key;
+    panel.querySelectorAll('.tm-hasar-toggle').forEach((t) => {
+        const saved = getEdit(t.dataset.field);
+        t.querySelectorAll('.tm-hasar-btn').forEach((b) => b.classList.toggle('tm-on', b.dataset.type === saved));
+        t.classList.toggle('tm-has-sel', !!t.querySelector('.tm-on'));
+    });
+}
             // ---------------------------------------------------------------------
             // Sağ Taraf Boş Panel Oluşturucu
             // ---------------------------------------------------------------------
@@ -11399,9 +11586,10 @@ else if (item.customType === 'sirketKisa') {
                 const panel = document.createElement('div');
                 panel.id = NOTES_ID;
 
-function addToggleGroup(defs, extraClass) {
+function addToggleGroup(defs, extraClass, field) {
     const toggle = document.createElement('div');
     toggle.className = 'tm-hasar-toggle' + (extraClass ? ' ' + extraClass : '');
+    toggle.dataset.field = field;
     defs.forEach(([type, text]) => {
         const btn = document.createElement('button');
         btn.type = 'button';
@@ -11413,13 +11601,14 @@ function addToggleGroup(defs, extraClass) {
             toggle.querySelectorAll('.tm-hasar-btn').forEach((b) => b.classList.remove('tm-on'));
             if (!wasOn) btn.classList.add('tm-on');
             toggle.classList.toggle('tm-has-sel', !wasOn);
+            saveEdit(field, wasOn ? null : type); // kalıcı kayıt
         });
         toggle.appendChild(btn);
     });
     panel.appendChild(toggle);
 }
-addToggleGroup([['agir', 'Ağır Hasar'], ['kismi', 'Kısmi Hasar']]);
-addToggleGroup([['serviste', 'Serviste'], ['sahibinde', 'Sahibinde'], ['calisiyor', 'Çalışıyor'], ['bitmis', 'Onarım Bitmiş']], 'tm-grid');
+addToggleGroup([['agir', 'Ağır Hasar'], ['kismi', 'Kısmi Hasar']], '', 'hasarTipi');
+addToggleGroup([['serviste', 'Serviste'], ['sahibinde', 'Sahibinde'], ['calisiyor', 'Çalışıyor'], ['bitmis', 'Onarım Bitmiş']], 'tm-grid', 'onarimDurum');
 
                 const area = document.createElement('textarea');
                 area.className = 'tm-notes-area';
@@ -11470,6 +11659,7 @@ addToggleGroup([['serviste', 'Serviste'], ['sahibinde', 'Sahibinde'], ['calisiyo
                 if (target.parentNode !== lowerWrapper) { lowerWrapper.appendChild(target); }
                 let notesPanel = document.getElementById(NOTES_ID);
                 if (!notesPanel) { notesPanel = buildNotesPanel(); lowerWrapper.appendChild(notesPanel); } else { if (notesPanel.parentNode !== lowerWrapper) { lowerWrapper.appendChild(notesPanel); } }
+				restoreToggles(notesPanel);
                 return wrapper;
             }
 
@@ -11772,7 +11962,108 @@ addToggleGroup([['serviste', 'Serviste'], ['sahibinde', 'Sahibinde'], ['calisiyo
             const pollTimer = setInterval(ensureButtonExists, INIT_POLL_MS);
             setTimeout(() => clearInterval(pollTimer), INIT_POLL_TIMEOUT_MS);
         }
-		(function () {
+if (SBM && loc("online.sbm.org.tr/trm-ktt/giris/sonuc.sbm")) {
+    console.log('[DR] blok çalıştı');
+    const css = `
+    .dr-wrap{max-width:900px;margin:18px auto;padding:0 12px;color-scheme:light;font-family:-apple-system,"Segoe UI",Roboto,sans-serif}
+    .dr-card{background:#fff;border:1px solid #e5e7eb;border-radius:14px;box-shadow:0 1px 3px rgba(0,0,0,.06);overflow:hidden}
+    .dr-head{display:flex;align-items:center;justify-content:space-between;padding:14px 18px;border-bottom:1px solid #eef0f3}
+    .dr-title{font-size:14.5px;font-weight:700;color:#111827}
+    .dr-sub{font-size:12px;color:#6b7280;margin-top:2px}
+    .dr-btn{border:1px solid #e5e7eb;background:#fff;border-radius:999px;padding:6px 14px;font-size:12.5px;cursor:pointer;color:#374151}
+    .dr-btn:hover{background:#f5f8ff;border-color:#6366f1;color:#4338ca}
+    table.dr-tbl{width:100%;border-collapse:collapse;font-size:13.5px}
+    .dr-tbl th{text-align:left;font-size:11.5px;text-transform:uppercase;letter-spacing:.04em;color:#6b7280;background:#f9fafb;padding:10px 18px;border-bottom:1px solid #eef0f3}
+    .dr-tbl td{padding:11px 18px;border-bottom:1px solid #f1f3f6;color:#111827;vertical-align:middle}
+    .dr-tbl tr:last-child td{border-bottom:0}
+    .dr-tbl tbody tr:hover td{background:#f5f8ff}
+    .dr-tbl .num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+    .dr-dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:10px}
+    .dr-name{font-weight:600}
+    .dr-bar{height:8px;background:#eef0f3;border-radius:99px;overflow:hidden;min-width:140px}
+    .dr-bar i{display:block;height:100%;border-radius:99px}
+    .dr-total td{background:#f9fafb;font-weight:700}
+    `;
+    const HC_COLORS = ['#7cb5ec', '#434348', '#90ed7d', '#f7a35c', '#8085e9', '#f15c80', '#e4d354', '#2b908f', '#f45b5b', '#91e8e1'];
+    const fmt = n => n.toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+    function drBuild() {
+        const holder = document.getElementById('tutanakDegerlendirmeleri');
+        if (!holder) return false;
+        if (document.querySelector('.dr-wrap')) return true;
+
+        // Veriyi sayfadaki inline script'ten oku
+        let src = '';
+        document.querySelectorAll('script:not([src])').forEach(s => {
+            if (s.textContent.includes('tutanakDegerlendirmeleri')) src += s.textContent;
+        });
+        const re = /name\s*:\s*"([^"]+)"\s*,\s*y\s*:\s*parseInt\(\s*"(\d+)"/g;
+        const list = []; let m;
+        while ((m = re.exec(src))) list.push({ name: m[1], count: parseInt(m[2], 10) });
+        if (!list.length) return false;
+
+        const total = list.reduce((a, r) => a + r.count, 0);
+        const rows = list.map((r, i) => ({
+            name: r.name, count: r.count, color: HC_COLORS[i % HC_COLORS.length],
+            pct: total ? r.count * 100 / total : 0
+        })).sort((a, b) => b.count - a.count);
+
+        const title = (document.querySelector('#tutanakDegerlendirmeleri .highcharts-title')?.textContent) || 'Durum Raporu';
+
+        const st = document.createElement('style');
+        st.textContent = css;
+        document.head.appendChild(st);
+
+        const wrap = document.createElement('div');
+        wrap.className = 'dr-wrap';
+        wrap.innerHTML = `
+          <div class="dr-card">
+            <div class="dr-head">
+              <div><div class="dr-title"></div><div class="dr-sub">${rows.length} durum · toplam ${total} tutanak</div></div>
+              <button class="dr-btn" type="button">Excel'e Kopyala</button>
+            </div>
+            <table class="dr-tbl">
+              <thead><tr><th>Durum</th><th class="num">Adet</th><th class="num">Oran</th><th>Dağılım</th></tr></thead>
+              <tbody>
+                ${rows.map(r => `
+                  <tr>
+                    <td><span class="dr-dot" style="background:${r.color}"></span><span class="dr-name">${r.name}</span></td>
+                    <td class="num">${r.count}</td>
+                    <td class="num">%${fmt(r.pct)}</td>
+                    <td><div class="dr-bar"><i style="width:${r.pct}%;background:${r.color}"></i></div></td>
+                  </tr>`).join('')}
+                <tr class="dr-total"><td>TOPLAM</td><td class="num">${total}</td><td class="num">%100,00</td><td></td></tr>
+              </tbody>
+            </table>
+          </div>`;
+        wrap.querySelector('.dr-title').textContent = title;
+
+        wrap.querySelector('.dr-btn').addEventListener('click', e => {
+            const tsv = ['Durum\tAdet\tOran'].concat(
+                rows.map(r => `${r.name}\t${r.count}\t%${fmt(r.pct)}`),
+                [`TOPLAM\t${total}\t%100,00`]
+            ).join('\n');
+            navigator.clipboard.writeText(tsv).then(() => {
+                const b = e.target, t = b.textContent;
+                b.textContent = 'Kopyalandı ✓';
+                setTimeout(() => (b.textContent = t), 1500);
+            });
+        });
+
+        holder.insertAdjacentElement('afterend', wrap);
+        return true;
+    }
+
+    let drTries = 0;
+    const drTimer = setInterval(() => {
+        let ok = false;
+        try { ok = drBuild(); } catch (e) { console.warn('[DR] hata:', e); }
+        if (ok) { clearInterval(drTimer); console.log('[DR] tablo eklendi'); }
+        else if (++drTries > 40) { clearInterval(drTimer); console.warn('[DR] veri bulunamadı'); }
+    }, 300);
+}
+		if (loc("online.sbm.org.tr/htm-eksist")) {
+			(function () {
             const RED_RE = /^(DOĞA|DOGA|KORU|AXA)(\s|\(|$)/;
             function boyaSirketler() {
                 document.querySelectorAll('td, span, div, a, b, strong, p, li').forEach((el) => {
@@ -11793,6 +12084,7 @@ addToggleGroup([['serviste', 'Serviste'], ['sahibinde', 'Sahibinde'], ['calisiyo
             new MutationObserver(tetikle).observe(document.body, { childList: true, subtree: true, characterData: true });
             boyaSirketler();
         })();
+		}
         // Sahibinden Ortalama KM Piyasa sorgusu
         if (SAHIBINDEN && loc("sahibinden.com") && !location.pathname.includes("/ilan/") && !location.pathname.includes("/kategori/")) {
             if (!location.search.includes("pagingSize=50")) { const url = new URL(location.href); url.searchParams.set("pagingSize", "50"); location.replace(url.href); }
