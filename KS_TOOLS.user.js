@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         KS TOOLS PANEL
 // @namespace    KS_TOOLS_PANEL
-// @version      1.102
+// @version      1.103
 // @license      GPL-3.0
 // @description  OtoHasar Dinamik Form Panel / Parça - Manuel ve Çoklu ekleme / Donanım Panel / SBM Tramer Sayfa Düzenlemeleri ve Resim indirme / Gelişmiş Hasar Analiz / PDF -> JPG Dönüştürme ve boyutlandırma
 // @author       Saygın
@@ -8595,12 +8595,12 @@ setField('input[name="TAMIRHANE_SUBE_ADI"]', servisAdi);
                 { ad: "EUREKO", kod: "002", renk: "#00A19D" },
                 { ad: "HEPİYİ", kod: "126", renk: "#7C3AED", prefix: "20263" },
                 { ad: "HDI SİGORTA", kod: "054", renk: "#007A33" },
-                //{ ad: "MAGDEBURGER", kod: "036", renk: "#1d4ed8" },
                 { ad: "KORU", kod: "096", renk: "#65A30D" },
                 { ad: "MAPFRE", kod: "050", renk: "#E30613" },
 				{ ad: "MAGDEBURGER", kod: "036", renk: "#1d4ed8", prefix: "20261"},
                 { ad: "NEOVA KATILIM", kod: "093", renk: "#00695C" },
                 { ad: "NİPPON", kod: "051", renk: "#BE123C" },
+                { ad: "VEHA (NİPPON)", kod: "063", renk: "#BE123C" },
                 { ad: "ORIENT", kod: "106", renk: "#F7941E", prefix: "1", urun: "120" },
                 { ad: "RAY", kod: "042", renk: "#ED1C24" },
                 { ad: "REFERANS", kod: "025", renk: "#0891B2" },
