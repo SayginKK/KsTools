@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         KS TOOLS PANEL
 // @namespace    KS_TOOLS_PANEL
-// @version      1.103
+// @version      1.104
 // @license      GPL-3.0
 // @description  OtoHasar Dinamik Form Panel / Parça - Manuel ve Çoklu ekleme / Donanım Panel / SBM Tramer Sayfa Düzenlemeleri ve Resim indirme / Gelişmiş Hasar Analiz / PDF -> JPG Dönüştürme ve boyutlandırma
 // @author       Saygın
@@ -22,8 +22,6 @@
 // @connect      *
 // @connect      cdnjs.cloudflare.com
 // @connect      nominatim.openstreetmap.org
-// @require      https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js
-// @require      https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js
 // @require      https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js
 // @require      https://cdnjs.cloudflare.com/ajax/libs/dom-to-image-more/3.3.0/dom-to-image-more.min.js
 // @updateURL    https://github.com/SayginKK/KsTools/raw/refs/heads/main/KS_TOOLS.user.js
@@ -1728,6 +1726,62 @@
         ═══════════════════════════════════════════════════════ */
         const pdfjpg = document.createElement('div');
         pdfjpg.id = 'pj-panel';
+		function imgPane(p, o) {
+    const targets = [[0, 'Yok (kalite sabitle)'], [1000, '≤ 1000 KB'], [500, '≤ 500 KB'], [200, '≤ 200 KB'], [100, '≤ 100 KB'], [50, '≤ 50 KB']]
+        .map(([v, t]) => `<option value="${v}"${v === o.target ? ' selected' : ''}>${t}</option>`).join('');
+    return `
+    <div class="pj-pane" id="pj-pane-${p}">
+        <div class="pj-drop" id="${p}-drop">
+            <span class="di">${o.icon}</span>
+            <strong>${o.drop}</strong><br>
+            <span style="font-size:10px;color:var(--pj-txt3)">Birden fazla dosya desteklenir</span>
+        </div>
+        <input type="file" class="pj-hidden" id="${p}-input" accept="${o.accept}" multiple>
+        <div>
+            <button class="pj-clear-btn" id="${p}-clear" disabled>Temizle</button>
+            <div class="pj-label">Seçilen Dosyalar</div>
+        </div>
+        <div class="pj-filelist" id="${p}-filelist"></div>
+        <hr class="pj-sep">
+        <div>
+            <div class="pj-label">Çıktı Formatı</div>
+            <select class="pj-sel" id="${p}-format">
+                <option value="image/jpeg" selected>JPG</option>
+                <option value="image/webp">WebP</option>
+                <option value="image/png">PNG</option>
+            </select>
+        </div>
+        <div>
+            <div class="pj-label">Kalite <span class="pj-rval" id="${p}-qualval">${o.q}%</span></div>
+            <input type="range" class="pj-range" id="${p}-quality" min="5" max="100" value="${o.q}">
+        </div>
+        <div>
+            <div class="pj-label">Maks. Uzun Kenar (px)</div>
+            <select class="pj-sel" id="${p}-maxpx">
+                <option value="0" selected>Değiştirme</option>
+                <option value="3840">3840 (4K)</option>
+                <option value="1920">1920 (FHD)</option>
+                <option value="1280">1280 (HD)</option>
+                <option value="800">800</option>
+                <option value="480">480</option>
+            </select>
+        </div>
+        <div>
+            <div class="pj-label">Hedef Dosya Boyutu</div>
+            <select class="pj-sel" id="${p}-targetsize">${targets}</select>
+        </div>
+        <button class="pj-btn pj-btn-red" id="${p}-run" disabled><span>${o.run}</span></button>
+        <div class="pj-progress" id="${p}-progress">
+            <div class="pj-track"><div class="pj-fill" id="${p}-bar"></div></div>
+            <div class="pj-status" id="${p}-status">Hazırlanıyor…</div>
+        </div>
+        <div class="pj-dl-all-wrap" id="${p}-dlwrap" style="display:none;gap:8px;margin-bottom:10px;">
+            <button class="pj-btn pj-btn-red" id="${p}-dlall" style="flex:1;padding:8px 4px;white-space:nowrap;"><span>⬇ Tümünü ZIP İndir</span></button>
+            <button class="pj-btn pj-btn-red" id="${p}-dlall-single" style="flex:1;padding:8px 4px;white-space:nowrap;"><span>⬇ Tek Tek İndir</span></button>
+        </div>
+        <div class="pj-results" id="${p}-results"></div>
+    </div>`;
+}
         pdfjpg.innerHTML = `
             <button id="pj-toggle" title="Paneli kapat" style="display: none;">❌</button>
             <!-- BRAND ŞERİDİ -->
@@ -1742,6 +1796,7 @@
             <div id="pj-tabs">
                 <button class="pj-tab active" data-tab="pdf">📄 PDF→JPG</button>
                 <button class="pj-tab"        data-tab="jpg">🖼 JPG Sıkıştır</button>
+				<button class="pj-tab" data-tab="heic">📱 HEIC→JPG</button>
             </div>
             <!-- ══ PDF→JPG PANE ══ -->
             <div class="pj-pane active" id="pj-pane-pdf">
@@ -1807,403 +1862,296 @@
         		 <div class="pj-results" id="pdf-results"></div>
             </div>
             <!-- ══ JPG SIKISTIR PANE ══ -->
-            <div class="pj-pane" id="pj-pane-jpg">
-
-                <div class="pj-drop" id="jpg-drop">
-                    <span class="di">🖼️</span>
-                    <strong>JPG / PNG seç</strong><br>
-                    <span style="font-size:10px;color:var(--pj-txt3)">Birden fazla dosya desteklenir</span>
-                </div>
-                <input type="file" class="pj-hidden" id="jpg-input" accept="image/jpeg,image/png,image/webp" multiple>
-                <div>
-                    <button class="pj-clear-btn" id="jpg-clear" disabled>Temizle</button>
-                    <div class="pj-label">Seçilen Dosyalar</div>
-                </div>
-                <div class="pj-filelist" id="jpg-filelist"></div>
-                <hr class="pj-sep">
-                <!-- Hedef format -->
-                <div>
-                    <div class="pj-label">Çıktı Formatı</div>
-                    <select class="pj-sel" id="jpg-format">
-                        <option value="image/jpeg" selected>JPG</option>
-                        <option value="image/webp">WebP</option>
-                        <option value="image/png">PNG</option>
-                    </select>
-                </div>
-                <!-- Kalite -->
-                <div>
-                    <div class="pj-label">Kalite <span class="pj-rval" id="jpg-qualval">55%</span></div>
-                    <input type="range" class="pj-range" id="jpg-quality" min="5" max="100" value="55">
-                </div>
-                <!-- Maks. boyut -->
-                <div>
-                    <div class="pj-label">Maks. Uzun Kenar (px)</div>
-                    <select class="pj-sel" id="jpg-maxpx">
-                        <option value="0" selected>Değiştirme</option>
-                        <option value="3840">3840 (4K)</option>
-                        <option value="1920">1920 (FHD)</option>
-                        <option value="1280">1280 (HD)</option>
-                        <option value="800">800</option>
-                        <option value="480">480</option>
-                    </select>
-                </div>
-                <!-- Boyut hedefi -->
-                <div>
-                    <div class="pj-label">Hedef Dosya Boyutu</div>
-                    <select class="pj-sel" id="jpg-targetsize">
-                        <option value="0">Yok (kalite sabitle)</option>
-                        <option value="1000" selected>≤ 1000 KB</option>
-                        <option value="500">≤ 500 KB</option>
-                        <option value="200">≤ 200 KB</option>
-                        <option value="100">≤ 100 KB</option>
-                        <option value="50">≤ 50 KB</option>
-                    </select>
-                </div>
-                <!-- Sıkıştır -->
-                <button class="pj-btn pj-btn-red" id="jpg-compress" disabled><span>Sıkıştır</span></button>
-                <!-- İlerleme -->
-                <div class="pj-progress" id="jpg-progress">
-                    <div class="pj-track"><div class="pj-fill" id="jpg-bar"></div></div>
-                    <div class="pj-status" id="jpg-status">Hazırlanıyor…</div>
-                </div>
-                <!-- Sonuçlar -->
-                <div class="pj-dl-all-wrap" id="jpg-dlwrap" style="display: none; gap: 8px; margin-bottom: 10px;">
-        		     <button class="pj-btn pj-btn-red" id="jpg-dlall" style="flex: 1; padding: 8px 4px; white-space: nowrap;"><span>⬇ Tümünü ZIP İndir</span></button>
-        		     <button class="pj-btn pj-btn-red" id="jpg-dlall-single" style="flex: 1; padding: 8px 4px; white-space: nowrap;"><span>⬇ Tek Tek İndir</span></button>
-        		</div>
-        		 <div class="pj-results" id="jpg-results"></div>
-            </div>
+            ${imgPane('jpg', { icon: '🖼️', drop: 'JPG / PNG seç', accept: 'image/jpeg,image/png,image/webp', run: 'Sıkıştır', q: 55, target: 1000 })}
+            ${imgPane('heic', { icon: '📱', drop: 'HEIC / HEIF seç', accept: '.heic,.heif,image/heic,image/heif', run: 'Dönüştür', q: 90, target: 0 })}
         `;
         document.body.appendChild(pdfjpg);
         /* ═══════════════════════════════════════════════════════
            YARDIMCI FONKSIYONLAR  (DEĞİŞİKLİK YOK)
         ═══════════════════════════════════════════════════════ */
-        const $ = id => document.getElementById(id);
-        function fmtBytes(b) { if (b < 1024) return b + ' B'; if (b < 1048576) return (b / 1024).toFixed(1) + ' KB'; return (b / 1048576).toFixed(2) + ' MB'; }
-        function extOf(mime) { return mime === 'image/png' ? 'png' : mime === 'image/webp' ? 'webp' : 'jpg'; }
-        function downloadD(dataUrl, name) { const a = document.createElement('a'); a.href = dataUrl; a.download = name; a.click(); }
-        /* JSZip'i GM_xmlhttpRequest ile çek, Function() ile sandbox'a yükle */
-        let _jszip = null;
-        function loadJSZip() {
-            if (_jszip) return Promise.resolve(_jszip);
-            return new Promise((resolve, reject) => {
-                GM_xmlhttpRequest({
-                    method: 'GET',
-                    url: 'https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js',
-                    onload(r) { try { const fn = new Function(r.responseText + '\nreturn JSZip;'); _jszip = fn(); resolve(_jszip); } catch (e) { reject(e); } },
-                    onerror: reject
-                });
-            });
-        }
-        async function buildZip(items, zipName) {
-            const ZipClass = await loadJSZip();
-            const zip = new ZipClass();
-            items.forEach(({ dataUrl, name }) => { const base64 = dataUrl.substring(dataUrl.indexOf(',') + 1); zip.file(name, base64, { base64: true }); });
-            const blob = await zip.generateAsync({ type: 'blob', compression: 'DEFLATE', compressionOptions: { level: 6 } });
-            const url = URL.createObjectURL(blob);
-            downloadD(url, zipName || 'dosyalar.zip');
-            setTimeout(() => URL.revokeObjectURL(url), 20000);
-        }
-        function parsePages(str, total) {
-            if (!str.trim()) return Array.from({ length: total }, (_, i) => i + 1);
-            const s = new Set();
-            str.split(',').forEach(p => {
-                const m = p.trim().match(/^(\d+)(?:-(\d+))?$/);
-                if (!m) return;
-                const a = +m[1], b = m[2] ? +m[2] : a;
-                for (let i = Math.max(1, a); i <= Math.min(total, b); i++) s.add(i);
-            });
-            return [...s].sort((a, b) => a - b);
-        }
-        /* Dosya listesi kartı */
-        function makeFileTag(name, onRemove) {
-            const d = document.createElement('div');
-            d.className = 'pj-filetag';
-            d.innerHTML = `<span title="${name}">📄 ${name}</span>`;
-            const btn = document.createElement('button');
-            btn.textContent = '✕';
-            btn.onclick = onRemove;
-            d.appendChild(btn);
-            return d;
-        }
-        /* Sonuç kartı */
-        function makeResultCard(dataUrl, name, origSize, newSize) {
-            const d = document.createElement('div');
-            d.className = 'pj-result-item';
-            const saved = origSize ? Math.round((1 - newSize / origSize) * 100) : null;
-            d.innerHTML = `
-                    <img src="${dataUrl}" alt="">
-                    <div class="pj-result-info">
-                        <div class="pj-result-name" title="${name}">${name}</div>
-                        <div class="pj-result-size">${fmtBytes(newSize)}${saved !== null ? ` <span>↓${saved}%</span>` : ''}</div>
-                    </div>`;
-            const dlBtn = document.createElement('button');
-            dlBtn.className = 'pj-result-dl';
-            dlBtn.textContent = '↓';
-            dlBtn.onclick = () => downloadD(dataUrl, name);
-            d.appendChild(dlBtn);
-            return d;
-        }
-        /* Boyut küçülterek canvas'tan dataUrl üret */
-        function resizeAndCompress(img, maxPx, mime, quality) {
-            let w = img.naturalWidth, h = img.naturalHeight;
-            if (maxPx > 0) { const long = Math.max(w, h); if (long > maxPx) { const r = maxPx / long; w = Math.round(w * r); h = Math.round(h * r); } }
-            const c = document.createElement('canvas');
-            c.width = w; c.height = h;
-            c.getContext('2d').drawImage(img, 0, 0, w, h);
-            return c.toDataURL(mime, quality);
-        }
-        /* Boyut hedefine ulaşmak için kaliteyi ikiye böl (binary search) */
-        function compressToTarget(img, maxPx, mime, targetKB) {
-            if (targetKB <= 0) return null;
-            const targetBytes = targetKB * 1024;
-            let lo = 0.05, hi = 1.0, best = null;
-            for (let i = 0; i < 12; i++) {
-                const mid = (lo + hi) / 2;
-                const d = resizeAndCompress(img, maxPx, mime, mid);
-                const bytes = Math.round((d.length - d.indexOf(',') - 1) * 0.75);
-                if (bytes <= targetBytes) { best = { d, q: mid }; lo = mid; }
-                else hi = mid;
-            }
-            return best ? best.d : resizeAndCompress(img, maxPx, mime, 0.05);
-        }
-        /* base64 dataUrl'un yaklaşık byte boyutu */
-        function dataUrlBytes(d) { return Math.round((d.length - d.indexOf(',') - 1) * 0.75); }
-        /* ═══════════════════════════════════════════════════════
-           TOGGLE / SEKMELER
-        ═══════════════════════════════════════════════════════ */
-        $('pj-toggle').onclick = () => pdfjpg.classList.toggle('pj-collapsed');
-        $('pj-toggle').onclick();
-        document.querySelectorAll('.pj-tab').forEach(btn => {
-            btn.onclick = () => {
-                document.querySelectorAll('.pj-tab').forEach(t => t.classList.remove('active'));
-                document.querySelectorAll('.pj-pane').forEach(p => p.classList.remove('active'));
-                btn.classList.add('active');
-                $('pj-pane-' + btn.dataset.tab).classList.add('active');
-            };
+/* ═══════ YARDIMCILAR ═══════ */
+const $ = id => document.getElementById(id);
+const tick = () => new Promise(r => setTimeout(r, 0));
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const fmtBytes = b => b < 1024 ? b + ' B' : b < 1048576 ? (b / 1024).toFixed(1) + ' KB' : (b / 1048576).toFixed(2) + ' MB';
+const extOf = mime => mime === 'image/png' ? 'png' : mime === 'image/webp' ? 'webp' : 'jpg';
+const toBlob = (c, mime, q) => new Promise(res => c.toBlob(res, mime, q));
+const isHeic = f => /\.hei[cf]$/i.test(f.name) || /hei[cf]/i.test(f.type);
+
+function downloadBlob(blob, name) {
+    const u = URL.createObjectURL(blob), a = document.createElement('a');
+    a.href = u; a.download = name; a.click();
+    setTimeout(() => URL.revokeObjectURL(u), 20000);
+}
+function uniqueName(name, used) {
+    const dot = name.lastIndexOf('.'), base = name.slice(0, dot), ext = name.slice(dot);
+    let n = name, i = 1;
+    while (used.has(n.toLowerCase())) n = `${base}_${i++}${ext}`;
+    used.add(n.toLowerCase());
+    return n;
+}
+
+const PDFJS_VER = '3.11.174';
+const LIBS = {
+    jszip: 'https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js',
+    heic2any: 'https://cdnjs.cloudflare.com/ajax/libs/heic2any/0.0.4/heic2any.min.js',
+    pdfjs: `https://cdnjs.cloudflare.com/ajax/libs/pdf.js/${PDFJS_VER}/pdf.min.js`,
+    pdfworker: `https://cdnjs.cloudflare.com/ajax/libs/pdf.js/${PDFJS_VER}/pdf.worker.min.js`
+};
+function fetchText(url) {
+    return new Promise((res, rej) => GM_xmlhttpRequest({
+        method: 'GET', url,
+        onload: r => (r.status >= 200 && r.status < 300) ? res(r.responseText) : rej(new Error('HTTP ' + r.status)),
+        onerror: rej
+    }));
+}
+const _libp = {};
+function getLib(key) {
+    return _libp[key] || (_libp[key] = fetchText(LIBS[key]).then(code => {
+        const m = { exports: {} };
+        new Function('module', 'exports', code)(m, m.exports);
+        return m.exports;
+    }).catch(e => { delete _libp[key]; throw e; }));
+}
+/* pdf.js + worker (worker, cross-origin engeline takılmasın diye blob olarak veriliyor) */
+async function getPdfJs() {
+    const lib = (typeof pdfjsLib !== 'undefined' && pdfjsLib) || (typeof unsafeWindow !== 'undefined' && unsafeWindow.pdfjsLib) || await getLib('pdfjs');
+    if (!lib.GlobalWorkerOptions.workerSrc) {
+        const code = await fetchText(LIBS.pdfworker);
+        lib.GlobalWorkerOptions.workerSrc = URL.createObjectURL(new Blob([code], { type: 'text/javascript' }));
+    }
+    return lib;
+}
+
+async function buildZip(items, zipName = 'dosyalar.zip') {
+    const JSZip = await getLib('jszip');
+    const zip = new JSZip();
+    items.forEach(({ blob, name }) => zip.file(name, blob));
+    downloadBlob(await zip.generateAsync({ type: 'blob', compression: 'STORE' }), zipName); // JPG zaten sıkışık
+}
+function wireDownloads(zipBtn, singleBtn, getResults) {
+    zipBtn.onclick = async () => {
+        zipBtn.disabled = true; const old = zipBtn.innerHTML; zipBtn.textContent = '📦 ZIP…';
+        try { await buildZip(getResults()); } finally { zipBtn.disabled = false; zipBtn.innerHTML = old; }
+    };
+    singleBtn.onclick = async () => {
+        singleBtn.disabled = true;
+        for (const { blob, name } of getResults()) { downloadBlob(blob, name); await sleep(250); }
+        singleBtn.disabled = false;
+    };
+}
+function parsePages(str, total) {
+    if (!str.trim()) return Array.from({ length: total }, (_, i) => i + 1);
+    const s = new Set();
+    str.split(',').forEach(p => {
+        const m = p.trim().match(/^(\d+)(?:-(\d+))?$/);
+        if (!m) return;
+        const a = +m[1], b = m[2] ? +m[2] : a;
+        for (let i = Math.max(1, a); i <= Math.min(total, b); i++) s.add(i);
+    });
+    return [...s].sort((a, b) => a - b);
+}
+function makeFileTag(name, onRemove) {
+    const d = document.createElement('div'); d.className = 'pj-filetag';
+    const s = document.createElement('span'); s.title = name; s.textContent = '📄 ' + name;
+    const btn = document.createElement('button'); btn.textContent = '✕'; btn.onclick = onRemove;
+    d.append(s, btn);
+    return d;
+}
+function makeResultCard(blob, name, origSize, urls) {
+    const url = URL.createObjectURL(blob); urls.push(url);
+    const d = document.createElement('div'); d.className = 'pj-result-item';
+    const saved = origSize ? Math.round((1 - blob.size / origSize) * 100) : null;
+    d.innerHTML = `<img alt="" decoding="async" loading="lazy">
+        <div class="pj-result-info"><div class="pj-result-name"></div>
+        <div class="pj-result-size">${fmtBytes(blob.size)}${saved !== null ? ` <span>↓${saved}%</span>` : ''}</div></div>`;
+    d.querySelector('img').src = url;
+    const n = d.querySelector('.pj-result-name'); n.title = name; n.textContent = name;
+    const dl = document.createElement('button'); dl.className = 'pj-result-dl'; dl.textContent = '↓';
+    dl.onclick = () => downloadBlob(blob, name);
+    d.appendChild(dl);
+    return d;
+}
+
+/* ── Görsel çözme: önce yerel, HEIC ise heic2any yedeği ── */
+async function decodeImage(file) {
+    try { return await createImageBitmap(file); } catch (e) { if (!isHeic(file)) throw e; }
+    const lib = await getLib('heic2any');
+    let out = await (lib.default || lib)({ blob: file, toType: 'image/jpeg', quality: 0.95 });
+    if (Array.isArray(out)) out = out[0]; // çoklu kare HEIC'te ilkini al
+    return createImageBitmap(out);
+}
+function drawScaled(bmp, maxPx, mime) {
+    let w = bmp.width, h = bmp.height;
+    if (maxPx > 0) { const l = Math.max(w, h); if (l > maxPx) { const r = maxPx / l; w = Math.round(w * r); h = Math.round(h * r); } }
+    const c = document.createElement('canvas'); c.width = w; c.height = h;
+    const ctx = c.getContext('2d');
+    if (mime === 'image/jpeg') { ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, w, h); } // şeffaflık siyah olmasın
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(bmp, 0, 0, w, h);
+    return c;
+}
+async function encodeToTarget(canvas, mime, targetKB, fixedQ) {
+    if (mime === 'image/png') return toBlob(canvas, mime);
+    if (targetKB <= 0) return toBlob(canvas, mime, fixedQ);
+    const target = targetKB * 1024;
+    const first = await toBlob(canvas, mime, 0.92);
+    if (first.size <= target) return first;
+    let lo = 0.05, hi = 0.92, best = null;
+    for (let i = 0; i < 7; i++) {
+        const mid = (lo + hi) / 2, b = await toBlob(canvas, mime, mid);
+        if (b.size <= target) { best = b; lo = mid; if (b.size >= target * 0.9) break; } else hi = mid;
+    }
+    return best || toBlob(canvas, mime, 0.05);
+}
+
+/* ═══════ TOGGLE / SEKMELER ═══════ */
+$('pj-toggle').onclick = () => pdfjpg.classList.toggle('pj-collapsed');
+$('pj-toggle').onclick();
+document.querySelectorAll('.pj-tab').forEach(btn => {
+    btn.onclick = () => {
+        document.querySelectorAll('.pj-tab').forEach(t => t.classList.remove('active'));
+        document.querySelectorAll('.pj-pane').forEach(p => p.classList.remove('active'));
+        btn.classList.add('active');
+        $('pj-pane-' + btn.dataset.tab).classList.add('active');
+    };
+});
+
+/* ═══════ JPG SIKIŞTIR + HEIC (ortak) ═══════ */
+function setupImagePane(p, filter) {
+    const el = s => $(`${p}-${s}`);
+    let files = [], results = [], urls = [];
+    const sync = () => { el('run').disabled = el('clear').disabled = !files.length; };
+    const resetResults = () => {
+        urls.forEach(u => URL.revokeObjectURL(u)); urls = []; results = [];
+        el('results').innerHTML = ''; el('results').style.display = 'none';
+        el('dlwrap').style.display = 'none'; el('bar').style.width = '0%';
+    };
+    function addFiles(list) {
+        list.filter(filter).forEach(f => {
+            if (files.some(x => x.name === f.name && x.size === f.size)) return;
+            files.push(f);
+            const tag = makeFileTag(f.name, () => { files = files.filter(x => x !== f); tag.remove(); sync(); });
+            el('filelist').appendChild(tag);
         });
-        /* ═══════════════════════════════════════════════════════
-           PDF → JPG  (DEĞİŞİKLİK YOK)
-        ═══════════════════════════════════════════════════════ */
-        let pdfFiles = [];
-        let pdfResults = [];
-        const pdfDrop = $('pdf-drop');
-        const pdfInput = $('pdf-input');
-        const pdfFilelist = $('pdf-filelist');
-        const pdfConvert = $('pdf-convert');
-        const pdfClear = $('pdf-clear');
-        const pdfProgress = $('pdf-progress');
-        const pdfBar = $('pdf-bar');
-        const pdfStatus = $('pdf-status');
-        const pdfResultsEl = $('pdf-results');
-        const pdfDlwrap = $('pdf-dlwrap');
-        const pdfDlall = $('pdf-dlall');
-        const pdfQualSlider = $('pdf-quality');
-        const pdfQualVal = $('pdf-qualval');
-        pdfQualSlider.oninput = () => { pdfQualVal.textContent = pdfQualSlider.value + '%'; }
-        pdfDrop.onclick = () => pdfInput.click();
-        pdfDrop.ondragover = e => { e.preventDefault(); pdfDrop.classList.add('drag-over'); };
-        pdfDrop.ondragleave = () => pdfDrop.classList.remove('drag-over');
-        pdfDrop.ondrop = e => { e.preventDefault(); pdfDrop.classList.remove('drag-over'); addPdfFiles([...e.dataTransfer.files].filter(f => f.type === 'application/pdf')); };
-        pdfInput.onchange = () => addPdfFiles([...pdfInput.files]);
-        function addPdfFiles(files) {
-            files.forEach(f => {
-                if (pdfFiles.find(x => x.name === f.name)) return;
-                pdfFiles.push(f);
-                const tag = makeFileTag(f.name, () => { pdfFiles = pdfFiles.filter(x => x !== f); tag.remove(); pdfConvert.disabled = pdfFiles.length === 0; pdfClear.disabled = pdfFiles.length === 0; });
-                pdfFilelist.appendChild(tag);
-            });
-            pdfConvert.disabled = pdfFiles.length === 0; pdfClear.disabled = pdfFiles.length === 0;
+        sync();
+    }
+    el('quality').oninput = () => { el('qualval').textContent = el('quality').value + '%'; };
+    el('drop').onclick = () => el('input').click();
+    el('drop').ondragover = e => { e.preventDefault(); el('drop').classList.add('drag-over'); };
+    el('drop').ondragleave = () => el('drop').classList.remove('drag-over');
+    el('drop').ondrop = e => { e.preventDefault(); el('drop').classList.remove('drag-over'); addFiles([...e.dataTransfer.files]); };
+    el('input').onchange = () => { addFiles([...el('input').files]); el('input').value = ''; };
+    el('clear').onclick = () => {
+        files = []; el('filelist').innerHTML = ''; el('input').value = '';
+        resetResults(); el('progress').style.display = 'none'; sync();
+    };
+    el('run').onclick = async () => {
+        if (!files.length) return;
+        el('run').disabled = el('clear').disabled = true;
+        resetResults(); el('progress').style.display = 'block';
+        const mime = el('format').value, quality = +el('quality').value / 100;
+        const maxPx = +el('maxpx').value, targetKB = +el('targetsize').value;
+        const ext = extOf(mime), used = new Set(); let failed = 0;
+        for (let i = 0; i < files.length; i++) {
+            const f = files[i];
+            el('status').textContent = `${f.name} işleniyor… (${i + 1}/${files.length})`;
+            el('bar').style.width = (i / files.length * 100) + '%';
+            await tick();
+            try {
+                const bmp = await decodeImage(f);
+                const canvas = drawScaled(bmp, maxPx, mime);
+                bmp.close && bmp.close();
+                const blob = await encodeToTarget(canvas, mime, targetKB, quality);
+                canvas.width = canvas.height = 0; // belleği bırak
+                const name = uniqueName(f.name.replace(/\.[^.]+$/, '') + '.' + ext, used);
+                results.push({ blob, name });
+                el('results').appendChild(makeResultCard(blob, name, f.size, urls));
+            } catch (err) { failed++; console.error('[KS MEDIA]', f.name, err); }
         }
-        pdfClear.onclick = () => {
-            pdfFiles = [];
-            pdfFilelist.innerHTML = '';
-            pdfConvert.disabled = true;
-            pdfClear.disabled = true;
-            pdfInput.value = '';
-            // Sonuçları da temizle
-            pdfResults = [];
-            pdfResultsEl.innerHTML = '';
-            pdfResultsEl.style.display = 'none';
-            pdfDlwrap.style.display = 'none';
-            pdfProgress.style.display = 'none';
-            pdfBar.style.width = '0%';
-        };
-        pdfConvert.onclick = async () => {
-            if (!pdfFiles.length) return;
-            pdfConvert.disabled = true;
-            pdfClear.disabled = true;
-            pdfProgress.style.display = 'block';
-            pdfResultsEl.innerHTML = ''; pdfResultsEl.style.display = 'none';
-            pdfDlwrap.style.display = 'none';
-            pdfBar.style.width = '0%';
-            pdfResults = [];
-            const scale = parseFloat($('pdf-scale').value);
-            const quality = parseInt(pdfQualSlider.value) / 100;
-            const mime = $('pdf-format').value;
-            const pagesStr = $('pdf-pages').value;
-            let totalWork = 0, done = 0;
-            // İlk geçiş: toplam sayfa sayısını bul
-            const pdfs = [];
-            for (const f of pdfFiles) {
-                const ab = await f.arrayBuffer();
-                const pdf = await pdfjsLib.getDocument({ data: ab }).promise;
+        el('bar').style.width = '100%';
+        el('status').textContent = `✅ ${results.length} dosya işlendi.` + (failed ? ` ⚠ ${failed} dosya açılamadı.` : '');
+        el('results').style.display = 'flex';
+        if (results.length) el('dlwrap').style.display = 'flex';
+        el('run').disabled = el('clear').disabled = false;
+    };
+    wireDownloads(el('dlall'), el('dlall-single'), () => results);
+}
+setupImagePane('jpg', f => f.type.startsWith('image/') || isHeic(f));
+setupImagePane('heic', isHeic);
+
+/* ═══════ PDF → JPG ═══════ */
+(function () {
+    let files = [], results = [], urls = [];
+    const drop = $('pdf-drop'), input = $('pdf-input'), list = $('pdf-filelist'),
+        convert = $('pdf-convert'), clear = $('pdf-clear'), progress = $('pdf-progress'),
+        bar = $('pdf-bar'), status = $('pdf-status'), resEl = $('pdf-results'),
+        dlwrap = $('pdf-dlwrap'), qual = $('pdf-quality');
+    const sync = () => { convert.disabled = clear.disabled = !files.length; };
+    const resetResults = () => {
+        urls.forEach(u => URL.revokeObjectURL(u)); urls = []; results = [];
+        resEl.innerHTML = ''; resEl.style.display = 'none'; dlwrap.style.display = 'none'; bar.style.width = '0%';
+    };
+    qual.oninput = () => { $('pdf-qualval').textContent = qual.value + '%'; };
+    function addFiles(arr) {
+        arr.filter(f => f.type === 'application/pdf' || /\.pdf$/i.test(f.name)).forEach(f => {
+            if (files.some(x => x.name === f.name && x.size === f.size)) return;
+            files.push(f);
+            const tag = makeFileTag(f.name, () => { files = files.filter(x => x !== f); tag.remove(); sync(); });
+            list.appendChild(tag);
+        });
+        sync();
+    }
+    drop.onclick = () => input.click();
+    drop.ondragover = e => { e.preventDefault(); drop.classList.add('drag-over'); };
+    drop.ondragleave = () => drop.classList.remove('drag-over');
+    drop.ondrop = e => { e.preventDefault(); drop.classList.remove('drag-over'); addFiles([...e.dataTransfer.files]); };
+    input.onchange = () => { addFiles([...input.files]); input.value = ''; };
+    clear.onclick = () => { files = []; list.innerHTML = ''; input.value = ''; resetResults(); progress.style.display = 'none'; sync(); };
+
+    convert.onclick = async () => {
+        if (!files.length) return;
+        convert.disabled = clear.disabled = true;
+        resetResults(); progress.style.display = 'block';
+        const scale = parseFloat($('pdf-scale').value), quality = +qual.value / 100;
+        const mime = $('pdf-format').value, pagesStr = $('pdf-pages').value;
+        const ext = extOf(mime), used = new Set();
+        status.textContent = 'PDF\'ler açılıyor…';
+		const pdfjs = await getPdfJs();
+        const docs = []; let total = 0, done = 0;
+        for (const f of files) {
+            try {
+                const pdf = await pdfjs.getDocument({ data: await f.arrayBuffer() }).promise;
                 const pages = parsePages(pagesStr, pdf.numPages);
-                pdfs.push({ f, pdf, pages });
-                totalWork += pages.length;
-            }
-            for (const { f, pdf, pages } of pdfs) {
-                const baseName = f.name.replace(/\.pdf$/i, '');
-                for (const pageNum of pages) {
-                    pdfStatus.textContent = `${f.name} — sayfa ${pageNum}`;
-                    pdfBar.style.width = (done / totalWork * 100) + '%';
-                    const page = await pdf.getPage(pageNum);
-                    const vp = page.getViewport({ scale });
-                    const canvas = document.createElement('canvas');
-                    canvas.width = vp.width; canvas.height = vp.height;
-                    await page.render({ canvasContext: canvas.getContext('2d'), viewport: vp }).promise;
-                    const dataUrl = canvas.toDataURL(mime, quality);
-                    const name = `${baseName}_s${String(pageNum).padStart(3, '0')}.${extOf(mime)}`;
-                    pdfResults.push({ dataUrl, name });
-                    pdfResultsEl.appendChild(makeResultCard(dataUrl, name, null, dataUrlBytes(dataUrl)));
-                    done++;
-                }
-            }
-            pdfBar.style.width = '100%';
-            pdfStatus.textContent = `✅ ${pdfResults.length} görsel oluşturuldu.`;
-            pdfResultsEl.style.display = 'flex';
-            if (pdfResults.length > 0) pdfDlwrap.style.display = 'flex';
-            pdfConvert.disabled = false;
-            pdfClear.disabled = false;
-
-        };
-        pdfDlall.onclick = async () => {
-            pdfDlall.disabled = true;
-            pdfDlall.textContent = '📦 ZIP…';
-            await buildZip(pdfResults);
-            pdfDlall.disabled = false;
-            pdfDlall.textContent = '⬇ Tümünü ZIP İndir';
-        };
-        const pdfDlallSingle = $('pdf-dlall-single');
-        pdfDlallSingle.onclick = async () => {
-            pdfDlallSingle.disabled = true;
-            for (const { dataUrl, name } of pdfResults) {
-                downloadD(dataUrl, name);
-                await new Promise(r => setTimeout(r, 250)); // tarayıcı engellemesin diye kısa gecikme
-            }
-            pdfDlallSingle.disabled = false;
-        };
-        /* ═══════════════════════════════════════════════════════
-           JPG BOYUT KÜÇÜLTÜCÜ  (DEĞİŞİKLİK YOK)
-        ═══════════════════════════════════════════════════════ */
-        let jpgFiles = [];
-        let jpgResults = [];
-        const jpgDrop = $('jpg-drop');
-        const jpgInput = $('jpg-input');
-        const jpgFilelist = $('jpg-filelist');
-        const jpgCompress = $('jpg-compress');
-        const jpgClear = $('jpg-clear');
-        const jpgProgress = $('jpg-progress');
-        const jpgBar = $('jpg-bar');
-        const jpgStatus = $('jpg-status');
-        const jpgResultsEl = $('jpg-results');
-        const jpgDlwrap = $('jpg-dlwrap');
-        const jpgDlall = $('jpg-dlall');
-        const jpgQualSlider = $('jpg-quality');
-        const jpgQualVal = $('jpg-qualval');
-        jpgQualSlider.oninput = () => { jpgQualVal.textContent = jpgQualSlider.value + '%'; }
-        jpgDrop.onclick = () => jpgInput.click();
-        jpgDrop.ondragover = e => { e.preventDefault(); jpgDrop.classList.add('drag-over'); };
-        jpgDrop.ondragleave = () => jpgDrop.classList.remove('drag-over');
-        jpgDrop.ondrop = e => { e.preventDefault(); jpgDrop.classList.remove('drag-over'); addJpgFiles([...e.dataTransfer.files].filter(f => f.type.startsWith('image/'))); };
-        jpgInput.onchange = () => addJpgFiles([...jpgInput.files]);
-        function addJpgFiles(files) {
-            files.forEach(f => {
-                if (jpgFiles.find(x => x.name === f.name)) return;
-                jpgFiles.push(f);
-                const tag = makeFileTag(f.name, () => { jpgFiles = jpgFiles.filter(x => x !== f); tag.remove(); jpgCompress.disabled = jpgFiles.length === 0; jpgClear.disabled = jpgFiles.length === 0; });
-                jpgFilelist.appendChild(tag);
-            });
-            jpgCompress.disabled = jpgFiles.length === 0;
-            jpgClear.disabled = jpgFiles.length === 0;
+                docs.push({ f, pdf, pages }); total += pages.length;
+            } catch (e) { console.error('[KS MEDIA]', f.name, e); }
         }
-        jpgClear.onclick = () => {
-            jpgFiles = [];
-            jpgFilelist.innerHTML = '';
-            jpgCompress.disabled = true;
-            jpgClear.disabled = true;
-            jpgInput.value = '';
-            // Sonuçları da temizle
-            jpgResults = [];
-            jpgResultsEl.innerHTML = '';
-            jpgResultsEl.style.display = 'none';
-            jpgDlwrap.style.display = 'none';
-            jpgProgress.style.display = 'none';
-            jpgBar.style.width = '0%';
-        };
-        jpgCompress.onclick = async () => {
-            if (!jpgFiles.length) return;
-            jpgCompress.disabled = true;
-            jpgClear.disabled = true;
-            jpgProgress.style.display = 'block';
-            jpgResultsEl.innerHTML = ''; jpgResultsEl.style.display = 'none';
-            jpgDlwrap.style.display = 'none';
-            jpgBar.style.width = '0%';
-            jpgResults = [];
-            const mime = $('jpg-format').value;
-            const quality = parseInt(jpgQualSlider.value) / 100;
-            const maxPx = parseInt($('jpg-maxpx').value);
-            const targetKB = parseInt($('jpg-targetsize').value);
-            for (let i = 0; i < jpgFiles.length; i++) {
-                const f = jpgFiles[i];
-                jpgStatus.textContent = `${f.name} işleniyor…`;
-                jpgBar.style.width = (i / jpgFiles.length * 100) + '%';
-                const origSize = f.size;
-                const dataUrl = await new Promise((res, rej) => {
-                    const r = new FileReader(); r.onload = e => res(e.target.result); r.onerror = rej; r.readAsDataURL(f);
-                });
-                const compressionResult = await new Promise(res => {
-                    const img = new Image();
-                    img.onload = () => {
-                        let out;
-                        if (targetKB > 0) { out = compressToTarget(img, maxPx, mime, targetKB); } else { out = resizeAndCompress(img, maxPx, mime, quality); }
-                        const newSize = dataUrlBytes(out);
-                        const ext = extOf(mime);
-                        res({ out, newSize, ext });
-                    };
-                    img.src = dataUrl;
-                });
-                if (compressionResult) {
-                    const { out, newSize, ext } = compressionResult;
-                    const name = f.name.replace(/\.[^.]+$/, '') + '.' + ext;
-                    jpgResults.push({ dataUrl: out, name });
-                    jpgResultsEl.appendChild(makeResultCard(out, name, origSize, newSize));
-                }
+        for (const { f, pdf, pages } of docs) {
+            const base = f.name.replace(/\.pdf$/i, '');
+            for (const n of pages) {
+                status.textContent = `${f.name} — sayfa ${n}`;
+                bar.style.width = (done / total * 100) + '%';
+                const page = await pdf.getPage(n), vp = page.getViewport({ scale });
+                const c = document.createElement('canvas');
+                c.width = Math.ceil(vp.width); c.height = Math.ceil(vp.height);
+                await page.render({ canvasContext: c.getContext('2d', { alpha: false }), viewport: vp }).promise;
+                const blob = await toBlob(c, mime, quality);
+                c.width = c.height = 0; page.cleanup();
+                const name = uniqueName(`${base}_s${String(n).padStart(3, '0')}.${ext}`, used);
+                results.push({ blob, name });
+                resEl.appendChild(makeResultCard(blob, name, null, urls));
+                done++; await tick();
             }
-
-            jpgBar.style.width = '100%';
-            jpgStatus.textContent = `✅ ${jpgResults.length} dosya işlendi.`;
-            jpgResultsEl.style.display = 'flex';
-            if (jpgResults.length > 0) jpgDlwrap.style.display = 'flex';
-            jpgCompress.disabled = false;
-            jpgClear.disabled = false;
-        };
-        jpgDlall.onclick = async () => {
-            jpgDlall.disabled = true;
-            jpgDlall.textContent = '📦 ZIP…';
-            await buildZip(jpgResults);
-            jpgDlall.disabled = false;
-            jpgDlall.textContent = '⬇ Tümünü ZIP İndir';
-        };
-        const jpgDlallSingle = $('jpg-dlall-single');
-        jpgDlallSingle.onclick = async () => {
-            jpgDlallSingle.disabled = true;
-            for (const { dataUrl, name } of jpgResults) {
-                downloadD(dataUrl, name);
-                await new Promise(r => setTimeout(r, 250));
-            }
-            jpgDlallSingle.disabled = false;
-        };
+            pdf.destroy();
+        }
+        bar.style.width = '100%';
+        status.textContent = `✅ ${results.length} görsel oluşturuldu.`;
+        resEl.style.display = 'flex';
+        if (results.length) dlwrap.style.display = 'flex';
+        convert.disabled = clear.disabled = false;
+    };
+    wireDownloads($('pdf-dlall'), $('pdf-dlall-single'), () => results);
+})();
         /* ═══════════════════════════════════════════════════════
            STATUS ANA KONTROLCÜ VE AYARLAR
         ═══════════════════════════════════════════════════════ */
@@ -14053,9 +14001,34 @@ if (SBM && loc("online.sbm.org.tr/trm-ktt/giris/sonuc.sbm")) {
                 kslog("ÖNBELLEK", ('Önbellek özelliği aktive ediliyor (liste onayı ile).'));
                 const STORAGE_PREFIX = 'text_cache_';
                 const pageKey = btoa(window.location.origin + window.location.pathname + window.location.search);
-                function getElementKey(el) { const ident = el.name || el.id || ('idx' + Array.prototype.indexOf.call(document.querySelectorAll('textarea, input[type="text"]'), el)); return STORAGE_PREFIX + pageKey + '_' + ident; }
+                const TARGET_SELECTOR = 'textarea, input[type="text"], input:not([type])';
+
+function getElementKey(el) {
+    if (el._ksKey) return el._ksKey; // aynı eleman için anahtar sabit kalsın
+    const all = Array.from(document.querySelectorAll(TARGET_SELECTOR)); // gizliler dahil: sıra sabit kalır
+    const tag = el.tagName.toLowerCase();
+    const name = el.name || '';
+    const id = el.id || '';
+    let ident;
+    if (name && id) {
+        ident = tag + ':' + name + '#' + id;
+    } else if (id) {
+        ident = tag + '#' + id;
+    } else if (name) {
+        // aynı name'e sahip, id'si olmayan alanlar için kendi sırası
+        const sameName = all.filter(x => x.name === name && !x.id);
+        ident = tag + ':' + name + '[' + sameName.indexOf(el) + ']';
+    } else {
+        ident = tag + ':idx' + all.indexOf(el);
+    }
+    // name + id birlikte aynıysa (kopya id) son çare: aynı kimliğe sahip elemanlar içindeki sıra
+    const twins = all.filter(x => x.tagName === el.tagName && (x.name || '') === name && (x.id || '') === id);
+    if (twins.length > 1) ident += '~' + twins.indexOf(el);
+    el._ksKey = STORAGE_PREFIX + pageKey + '_' + ident;
+    return el._ksKey;
+}
                 function findAllTargetInputs() {
-                    return Array.from(document.querySelectorAll('textarea, input[type="text"]')).filter(el => {
+                    return Array.from(document.querySelectorAll(TARGET_SELECTOR)).filter(el => {
                         const style = window.getComputedStyle(el);
                         const visible = style.display !== 'none' && style.visibility !== 'hidden' && el.offsetParent !== null;
                         return visible && !el.disabled && !el.readOnly;
