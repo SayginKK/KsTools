@@ -1,9 +1,9 @@
 // ==UserScript==
 // @name         KS TOOLS PANEL
 // @namespace    KS_TOOLS_PANEL
-// @version      1.104
+// @version      1.105
 // @license      GPL-3.0
-// @description  OtoHasar Dinamik Form Panel / Parça - Manuel ve Çoklu ekleme / Donanım Panel / SBM Tramer Sayfa Düzenlemeleri ve Resim indirme / Gelişmiş Hasar Analiz / PDF -> JPG Dönüştürme ve boyutlandırma
+// @description  Program kontrollü ihbar alımı / OtoHasar Dinamik Form Panel / Parça - Manuel ve Çoklu ekleme / Donanım Panel / SBM Tramer Sayfa Düzenlemeleri ve Resim indirme / Gelişmiş Hasar Analiz / PDF -> JPG Dönüştürme ve boyutlandırma
 // @author       Saygın
 // @match        *://*/*
 // @run-at       document-end
@@ -9679,7 +9679,7 @@ fieldsetBody.insertBefore(container, fieldsetBody.firstChild);
             }
         }
         // Sbm Ekran görüntüsü indirme / yükleme
-if (SBM && loc("online.sbm.org.tr")) {
+		if (SBM && loc("online.sbm.org.tr")) {
             // ============ Resim indirme (sadece KTT tutanak resimleri listesi sayfası) ============
             const pjPanel = document.getElementById('pj-panel');
             if (pjPanel) pjPanel.style.display = 'none';
@@ -11129,7 +11129,564 @@ if (SBM && loc("online.sbm.org.tr")) {
                     ipTries++;
                     if (ipBuild() || ipTries > 40) clearInterval(ipTimer);
                 }, 250);
+
+/* ===================================================================================
+   İHBAR TAKİP PROGRAMI  –  "Programa + Kaydet" butonu            (atama/detay.sbm)
+   ---------------------------------------------------------------------------------
+   NEREYE YAPIŞTIRILIR:
+     Mevcut scriptinde  if (loc("atama/detay.sbm")) { ... }  bloğunun İÇİNE, en alta
+     (ipTimer'ın hemen altına).  Mevcut koda dokunmaz; #tm-islem-panel oluşunca kendi
+     butonunu Kaydet'in soluna ekler.
+
+   NE YAPAR (butona basınca):
+     1. Yeni Durum seçili mi kontrol eder (Kabul Edildi / Kapandı / Red).
+        Red ise Red Açıklama dolu mu bakar.
+     2. Sayfadaki bilgileri okuyup panoya  IHBAR|v1|{json}  olarak kopyalar
+        (program ana PC'de bunu alıp kaydeder ve panoyu temizler).
+     3. Mevcut ekran görüntüsü butonunu tetikler, bekler.
+     4. SBM'in Kaydet butonuna basar.
+   Kopyalanan bilgiler kişisel veri içermez (sigortalı/mağdur adı, TC yok).
+   =================================================================================== */
+
+    const AYAR = {
+        ONEK: 'IHBAR|v1|',
+        resimAl: true, // false: resim tetiklenmez
+        resimButonMetni: /ekran g[öo]r[üu]nt[üu]s[üu]/i, // mevcut ekran görüntüsü butonunun yazısı
+        resimBeklemeMs: 3000,
+        resimProgramaGonder: false, // true: resim indirilmez, panoya konup program SBM klasörüne kaydeder (kanca bağlandıktan sonra aç)
+        resimBekleMs: 8000, // resim alınırken Kaydet'ten önce beklenecek süre
+        yoklamaMs: 250, yoklamaDeneme: 60
+    };
+
+    /* ------------------------------------------------------------------ yardımcılar */
+    const sade = (s) => String(s == null ? '' : s).toLocaleLowerCase('tr').normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '').replace(/ı/g, 'i').replace(/\s+/g, ' ').trim();
+
+    const goruluyor = (el) => {
+        for (let n = el; n && n !== document.documentElement; n = n.parentElement) {
+            const s = getComputedStyle(n);
+            if (s.display === 'none' || s.visibility === 'hidden') return false;
+        }
+        return true;
+    };
+
+    const metinOku = (el) => (el ? (el.innerText !== undefined ? el.innerText : el.textContent) || '' : '');
+
+    const degerOku = (n) => {
+        if (!n) return '';
+        if (n.tagName === 'SELECT') return n.options[n.selectedIndex] ? n.options[n.selectedIndex].text.trim() : '';
+        if (n.tagName === 'INPUT' || n.tagName === 'TEXTAREA') return (n.value || '').trim();
+        const g = n.querySelector && n.querySelector('input,textarea');
+        if (g) return (g.value || '').trim();
+        return metinOku(n).replace(/\s+/g, ' ').trim();
+    };
+
+    const tarihNormal = (t) => {
+        t = String(t || '').trim();
+        let m = t.match(/(\d{4})-(\d{2})-(\d{2})/);
+        if (m) return m[3] + '.' + m[2] + '.' + m[1];
+        m = t.match(/(\d{2})[./](\d{2})[./](\d{4})/);
+        return m ? m[1] + '.' + m[2] + '.' + m[3] : '';
+    };
+
+    const disPanel = (e) => !e.closest('#tm-islem-panel');
+
+    /* etiket ("Plaka:", "Hasar Dosya No" ...) yanındaki değeri bulur (yedek yöntem) */
+    function etiketDeger(...adlar) {
+        const hedef = adlar.map(sade);
+        const adaylar = document.querySelectorAll('label,th,td,dt,span,b,strong,div,p');
+        for (const el of adaylar) {
+            if (!disPanel(el) || el.children.length > 2) continue;
+            const t = sade(el.textContent).replace(/:$/, '').trim();
+            if (!hedef.includes(t)) continue;
+            const yollar = [];
+            if (el.tagName === 'LABEL' && el.htmlFor) yollar.push(document.getElementById(el.htmlFor));
+            yollar.push(el.nextElementSibling);
+            if (el.parentElement && el.parentElement.children.length === 1) yollar.push(el.parentElement.nextElementSibling);
+            for (const y of yollar) {
+                const v = degerOku(y);
+                if (v) return v;
             }
+        }
+        return '';
+    }
+
+    /* "ARACIN GÖRÜLDÜĞÜ TARİH", "TRAMER" gibi başlığın yanındaki giriş kutusu */
+    function yakinGiris(baslik) {
+        const h = sade(baslik);
+        const el = [...document.querySelectorAll('label,div,span,th,td,b,strong,h1,h2,h3,h4,h5,p')]
+            .find((e) => disPanel(e) && e.children.length <= 1 && sade(e.textContent) === h);
+        if (!el) return '';
+        let n = el;
+        for (let i = 0; i < 4 && n && n !== document.body; i++, n = n.parentElement) {
+            const g = [...n.querySelectorAll('input[type=text],input:not([type]),textarea,[contenteditable=true]')].find(disPanel);
+            if (g) return g.value !== undefined ? (g.value || '').trim() : (g.textContent || '').trim();
+        }
+        return '';
+    }
+
+    /* ------------------------------------------------ özet panelinden (tm-summary-panel) okuma */
+    function ozetOku() {
+        const satirlar = metinOku(document.getElementById('tm-summary-panel')).split(/\n+/)
+            .map((s) => s.replace(/\s+/g, ' ').trim()).filter(Boolean);
+        const r = {};
+        const iU = satirlar.findIndex((s) => /^(.+?)\s*\/\s*(Trafik|Kasko)$/i.test(s));
+        if (iU >= 0) {
+            const m = satirlar[iU].match(/^(.+?)\s*\/\s*(Trafik|Kasko)$/i);
+            r.hasar_no = m[1].trim();
+            r.urun = m[2].charAt(0).toUpperCase() + m[2].slice(1).toLowerCase();
+            if (iU > 0) r.sirket = satirlar[iU - 1];
+        }
+        for (const s of satirlar) {
+            const m = s.match(/^(\d{3,8})\s*\/\s*(\d{2}\.\d{2}\.\d{4})$/);
+            if (m) { r.ref = m[1]; r.atama_tarihi = m[2]; break; }
+        }
+        const iP = satirlar.findIndex((s) => /^\d{2}\s*[A-ZÇĞİÖŞÜ]{1,3}\s*\d{2,4}$/i.test(s));
+        if (iP >= 0) { r.plaka = satirlar[iP]; if (satirlar[iP + 1]) r.marka_model = satirlar[iP + 1]; }
+        const iT = satirlar.findIndex((s) => /\d{3}\s?\d{3}\s?\d{2}\s?\d{2}\s*\/\s*\d{10,11}/.test(s));
+        if (iT >= 0) {
+            const m = satirlar[iT].match(/(\d{3}\s?\d{3}\s?\d{2}\s?\d{2})\s*\//);
+            r.telefon = m[1];
+            if (satirlar[iT + 1]) r.adres = satirlar[iT + 1];
+        }
+        return r;
+    }
+
+    /* ------------------------------------------------ sağ paneldeki seçili butonlar */
+    const SECIM = {
+        htip: [['Ağır Hasar', 'Ağır'], ['Kısmi Hasar', 'Kısmi']],
+        yer: [['Serviste', 'Serviste'], ['Sahibinde', 'Sahibinde'], ['Çalışıyor', 'Çalışıyor'], ['Onarım Bitmiş', 'Onarım Bitmiş']],
+        ofis: [['Ofise Gelecek', 1]]
+    };
+
+    function koyuMu(el) {
+        const c = getComputedStyle(el).backgroundColor.match(/\d+(\.\d+)?/g);
+        if (!c) return false;
+        const [r, g, b] = c.map(Number);
+        const a = c.length > 3 ? Number(c[3]) : 1;
+        return a > 0.5 && (0.299 * r + 0.587 * g + 0.114 * b) < 90;
+    }
+
+    function secimOku() {
+        const sonuc = {};
+        const adaylar = [...document.querySelectorAll('button,a,div,span,input[type=button]')]
+            .filter((e) => disPanel(e) && e.children.length <= 1);
+        for (const [anahtar, liste] of Object.entries(SECIM)) {
+            for (const [yazi, deger] of liste) {
+                const hedef = sade(yazi);
+                const el = adaylar.find((e) => sade(e.value || e.textContent) === hedef && goruluyor(e) &&
+                    (koyuMu(e) || /\b(active|selected|secili)\b/i.test(e.className || '')));
+                if (el) { sonuc[anahtar] = deger; break; }
+            }
+        }
+        return sonuc;
+    }
+
+    /* ------------------------------------------------ Yeni Durum / Alt Durum / Red */
+    function durumOku() {
+        const sel = document.getElementById('yeniDurum');
+        if (!sel || !sel.value) return null;
+        const metin = (sel.options[sel.selectedIndex] || {}).text || '';
+        const s = sade(metin);
+        const redKutu = document.getElementById('redNedenInput');
+        const ret = sel.value === '3' || /(^|\s)(red|ret)/.test(s) || /reddedil/.test(s) || (redKutu && goruluyor(redKutu));
+        let kod = metin.trim();
+        if (ret) kod = 'Ret'; else if (sel.value === '2' || /kabul/.test(s)) kod = 'Kabul Edildi'; else if (/kapan/.test(s)) kod = 'Kapandı';
+        return { kod, ret: !!ret };
+    }
+
+    /* ------------------------------------------------ yük (payload) */
+function payloadOlustur(zorlaDurum) {
+        const d = zorlaDurum
+            ? { kod: zorlaDurum, ret: false }
+            : durumOku();
+        if (!d) return { hata: 'Önce "Yeni Durum" seç (Kabul Edildi / Red / Kapandı).' };
+        const oz = ozetOku();
+        const ref = oz.ref || etiketDeger('Talep İşlem Ref No');
+        const plaka = oz.plaka || etiketDeger('Plaka');
+        const hasar = oz.hasar_no || etiketDeger('Hasar Dosya No');
+        const sirket = oz.sirket || etiketDeger('Sigorta Şirketi');
+        const urun = oz.urun || etiketDeger('Ürün');
+        const atama = oz.atama_tarihi || tarihNormal(etiketDeger('Eksper Atama Tarihi', 'Atama Tarihi'));
+        if (!/^\d{3,8}$/.test(String(ref || '').trim())) return { hata: 'Talep ref no okunamadı.' };
+        if (!plaka) return { hata: 'Plaka okunamadı.' };
+
+        const secim = secimOku();
+        const servis = document.querySelector('.tm-note-input');
+        const yanNot = document.querySelector('.tm-notes-area');
+        const takip = {
+            servis: servis ? (servis.value || '').trim() : '',
+            telefon: oz.telefon || '',
+            htip: secim.htip || '', yer: secim.yer || '', ofis: secim.ofis || 0,
+            gord: tarihNormal(yakinGiris('Aracın Görüldüğü Tarih')) || yakinGiris('Aracın Görüldüğü Tarih'),
+            tramer: yakinGiris('Tramer'),
+            not: yanNot ? (yanNot.value || '').trim() : ''
+        };
+        if (d.ret) {
+            const aciklama = (document.getElementById('redAciklama') || {}).value || '';
+            if (!aciklama.trim()) return { hata: 'Red seçildi ama Red Açıklama boş.' };
+            const nedenSel = document.getElementById('redNeden');
+            takip.ret_aciklama = aciklama.trim();
+            takip.ret_neden = nedenSel && nedenSel.options[nedenSel.selectedIndex] ? nedenSel.options[nedenSel.selectedIndex].text.trim() : '';
+        } else if (!zorlaDurum) {
+            const alt = document.getElementById('altDurum');
+            const no = alt ? parseInt(alt.value, 10) : NaN;
+            if (no >= 1 && no <= 19) takip.alt_sbm = no;
+        }
+        const sbm = { sirket, urun, atama_tarihi: atama, marka_model: oz.marka_model || '', adres: oz.adres || '' };
+        Object.keys(sbm).forEach((k) => { if (!sbm[k]) delete sbm[k]; });
+        Object.keys(takip).forEach((k) => { if (takip[k] === '' || takip[k] === 0) delete takip[k]; });
+        const uyarilar = [];
+        if (!hasar) uyarilar.push('hasar no');
+        if (!atama) uyarilar.push('atama tarihi');
+        if (!urun) uyarilar.push('ürün');
+        return {
+            veri: { ref: String(ref).trim(), plaka, hasar_no: hasar || '', yeni_durum: d.kod, sbm, takip },
+            uyarilar,
+            ret: d.ret
+        };
+    }
+
+    /* ------------------------------------------------ pano, resim, kaydet */
+    async function panoyaYaz(metin, blob) {
+        try {
+            if (blob && window.ClipboardItem && navigator.clipboard && navigator.clipboard.write) {
+                await navigator.clipboard.write([new ClipboardItem({
+                    'text/plain': new Blob([metin], { type: 'text/plain' }), 'image/png': blob })]);
+                return true;
+            }
+        } catch (e) { bildir('Resimli kopya başarısız, yalnız bilgiler gönderiliyor.', 'uyari'); }
+        try {
+            if (navigator.clipboard && window.isSecureContext) { await navigator.clipboard.writeText(metin); return true; }
+        } catch (e) { /* sıradaki yöntem */ }
+        try {
+            if (typeof GM_setClipboard === 'function') { GM_setClipboard(metin); return true; }
+        } catch (e) { /* sıradaki yöntem */ }
+        try {
+            const ta = document.createElement('textarea');
+            ta.value = metin; ta.style.cssText = 'position:fixed;left:-9999px;top:0';
+            document.body.appendChild(ta); ta.select();
+            const ok = document.execCommand('copy'); ta.remove();
+            return ok;
+        } catch (e) { return false; }
+    }
+
+    function resimTetikle() {
+        const adaylar = [...document.querySelectorAll('button,a,div,span')]
+            .filter((e) => disPanel(e) && e.id !== 'tm-prog-btn' && e.children.length <= 2 &&
+                AYAR.resimButonMetni.test(e.textContent || '') && goruluyor(e));
+        const el = adaylar.sort((a, b) => (a.textContent || '').length - (b.textContent || '').length)[0];
+        if (!el) return false;
+        el.click();
+        return true;
+    }
+
+    const bekle = (ms) => new Promise((r) => setTimeout(r, ms));
+
+    /* KANCA: mevcut ekran görüntüsü kodunda, dosyayı indirmeden hemen önce şunu ekle:
+           if (window.__tmProgResimVer && window.__tmProgResimVer(canvas)) return;
+       (canvas yerine html2canvas'ın verdiği canvas ya da Blob). Sadece "Programa +" butonu çalışırken devreye girer. */
+    window.__tmProgResim = null;
+    window.__tmProgBekliyor = false;
+    window.__tmProgResimVer = (kaynak) => {
+        if (!window.__tmProgBekliyor) return false;
+        if (kaynak && typeof kaynak.toBlob === 'function') kaynak.toBlob((b) => { window.__tmProgResim = b; }, 'image/png');
+        else if (kaynak instanceof Blob) window.__tmProgResim = kaynak;
+        else return false;
+        return true;
+    };
+    async function resimBekle(ms) {
+        const bas = Date.now();
+        while (Date.now() - bas < ms) {
+            if (window.__tmProgResim) return window.__tmProgResim;
+            await bekle(100);
+        }
+        return null;
+    }
+
+    function bildir(yazi, tur) {
+        let kutu = document.getElementById('tm-prog-toast');
+        if (!kutu) { kutu = document.createElement('div'); kutu.id = 'tm-prog-toast'; document.body.appendChild(kutu); }
+        const o = document.createElement('div');
+        o.className = 'tm-prog-t ' + (tur || '');
+        o.textContent = yazi;
+        kutu.appendChild(o);
+        setTimeout(() => o.remove(), tur === 'hata' ? 7000 : 3500);
+    }
+
+    async function onayla(btn) {
+        if (btn.dataset.mesgul) return;
+        const p = payloadOlustur();
+        if (p.hata) { bildir(p.hata, 'hata'); return; }
+        btn.dataset.mesgul = '1'; btn.disabled = true;
+        try {
+            let blob = null;
+            const chk = document.getElementById('tm-prog-resim-chk');
+            const resimAcik = chk ? chk.checked : AYAR.resimAl;
+            if (resimAcik && !p.ret) { // ret'te resim alınmaz
+                window.__tmProgBekliyor = AYAR.resimProgramaGonder; window.__tmProgResim = null;
+                const tamam = resimTetikle();
+                if (!tamam && !window.confirm('Ekran görüntüsü butonu bulunamadı. Resimsiz kaydedilsin mi?')) {
+                    window.__tmProgBekliyor = false; return;
+                }
+                if (tamam) {
+                    bildir('Ekran görüntüsü alınıyor…');
+                    if (AYAR.resimProgramaGonder) blob = await resimBekle(AYAR.resimBekleMs);
+                    else await bekle(AYAR.resimBeklemeMs);
+                    if (AYAR.resimProgramaGonder && !blob) bildir('Resim programa gelmedi (kanca bağlı mı?). Bilgiler yine de gönderiliyor.', 'uyari');
+                }
+                window.__tmProgBekliyor = false;
+            }
+            const ok = await panoyaYaz(AYAR.ONEK + JSON.stringify(p.veri), blob);
+            if (!ok) { bildir('Panoya yazılamadı.', 'hata'); return; }
+            bildir('Panoya kopyalandı: ' + p.veri.ref + ' · ' + p.veri.yeni_durum + (blob ? ' + resim' : '') +
+                (p.uyarilar.length ? '  (okunamayan: ' + p.uyarilar.join(', ') + ')' : ''), p.uyarilar.length ? 'uyari' : 'ok');
+
+            // Checkbox kapalıysa Kaydet (fa-check) butonuna basma
+            if (!resimAcik) return;
+
+            const kaydet = document.querySelector('#tm-islem-panel .js-btn--save') || document.querySelector('.js-btn--save');
+            if (!kaydet) { bildir('Kaydet butonu bulunamadı.', 'hata'); return; }
+            bildir('Kaydediliyor…');
+            kaydet.click();
+        } finally {
+            window.__tmProgBekliyor = false;
+            setTimeout(() => { btn.disabled = false; delete btn.dataset.mesgul; }, 4000);
+        }
+    }
+
+    /* ------------------------------------------------ düğmeyi panele ekleme */
+    const CSS = `
+	#tm-prog-chk-lbl{display:inline-flex!important;align-items:center;gap:5px;font-size:12px;font-weight:600;
+      color:#374151;cursor:pointer;margin:0 8px 0 0!important;user-select:none;white-space:nowrap}
+    #tm-prog-resim-chk{margin:0!important;width:15px;height:15px;cursor:pointer;accent-color:#16a34a}
+    #tm-prog-btn{background:#16a34a!important;border:1px solid #16a34a!important;color:#fff!important;
+      display:inline-flex!important;align-items:center;gap:6px;height:34px;padding:0 16px;font-size:13px;font-weight:600;
+      border-radius:9px;cursor:pointer;margin:0!important;float:none!important;white-space:nowrap;
+      box-shadow:0 3px 10px rgba(22,163,74,.28);transition:transform .15s, box-shadow .15s}
+    #tm-prog-btn:hover{background:#15803d!important;transform:translateY(-2px);box-shadow:0 6px 16px rgba(22,163,74,.35)}
+    #tm-prog-btn[disabled]{opacity:.6;cursor:wait;transform:none}
+    #tm-prog-toast{position:fixed;top:14px;right:14px;z-index:2147483647;display:flex;flex-direction:column;gap:6px;
+      font-family:-apple-system,"Segoe UI",Roboto,sans-serif}
+    .tm-prog-t{background:#1f2937;color:#fff;padding:9px 14px;border-radius:10px;font-size:13px;box-shadow:0 6px 18px rgba(0,0,0,.25);max-width:420px}
+    .tm-prog-t.ok{background:#15803d}.tm-prog-t.uyari{background:#b45309}.tm-prog-t.hata{background:#b91c1c}`;
+
+    function butonEkle() {
+        if (document.getElementById('tm-prog-btn')) return true;
+        const panel = document.getElementById('tm-islem-panel');
+        const act = panel && panel.querySelector('.actions-fieldset');
+        if (!act) return false;
+        if (!document.getElementById('tm-prog-css')) {
+            const st = document.createElement('style'); st.id = 'tm-prog-css'; st.textContent = CSS; document.head.appendChild(st);
+        }
+        const b = document.createElement('button');
+        b.type = 'button'; b.id = 'tm-prog-btn'; b.className = 'btn btn--lg btn--default';
+        b.title = 'Bilgileri panoya kopyala (program alır), ekran görüntüsü al ve Kaydet';
+        const kaydet = act.querySelector('.js-btn--save');
+		const lbl = document.createElement('label');
+        lbl.id = 'tm-prog-chk-lbl';
+        lbl.title = 'İşaretliyse ekran görüntüsü alınır, kapalıysa resimsiz aktarılır';
+        const chk = document.createElement('input');
+        chk.type = 'checkbox'; chk.id = 'tm-prog-resim-chk';
+        //chk.checked = AYAR.resimAl; // normalde açık
+        lbl.append(chk, ' Resim al');
+        act.insertBefore(lbl, kaydet || act.firstChild);
+        act.insertBefore(b, kaydet || act.firstChild);
+        const etiket = () => {
+            const d = durumOku();
+            if (!chk.checked) {
+                b.textContent = 'Sadece Programa Aktar';
+                return;
+            }
+            b.textContent = !d ? 'Programa gönder' : d.ret ? 'Programa + Ret' : d.kod === 'Kapandı' ? 'Programa + Kapat' : 'Programa + Kabul';
+        };
+        etiket();
+        chk.addEventListener('change', etiket);
+        const yeni = document.getElementById('yeniDurum');
+        if (yeni) yeni.addEventListener('change', etiket);
+        b.addEventListener('click', () => onayla(b));
+        return true;
+    }
+
+				async function kapandiAktar(btn) {
+        if (btn.dataset.mesgul) return;
+        const p = payloadOlustur('Kapandı');
+        if (p.hata) { bildir(p.hata, 'hata'); return; }
+        btn.dataset.mesgul = '1'; btn.disabled = true;
+        try {
+            const ok = await panoyaYaz(AYAR.ONEK + JSON.stringify(p.veri), null);
+            if (!ok) { bildir('Panoya yazılamadı.', 'hata'); return; }
+            bildir('Panoya kopyalandı: ' + p.veri.ref + ' · Kapandı' +
+                (p.uyarilar.length ? '  (okunamayan: ' + p.uyarilar.join(', ') + ')' : ''), p.uyarilar.length ? 'uyari' : 'ok');
+        } finally {
+            setTimeout(() => { btn.disabled = false; delete btn.dataset.mesgul; }, 2000);
+        }
+    }
+
+    function kapandiButonEkle() {
+        // İşlem paneli veya yeniDurum varsa bu dosya açık/seçilebilir demektir, ekleme
+        if (document.getElementById('tm-islem-panel') || document.getElementById('yeniDurum')) return false;
+        if (document.getElementById('tm-prog-kapan-btn')) return true;
+
+        const adaylar = [...document.querySelectorAll('button,a,div,span')]
+            .filter((e) => disPanel(e) && e.id !== 'tm-prog-btn' && e.children.length <= 2 &&
+                AYAR.resimButonMetni.test(e.textContent || '') && goruluyor(e));
+        const resimBtn = adaylar.sort((a, b) => (a.textContent || '').length - (b.textContent || '').length)[0];
+        if (!resimBtn || !resimBtn.parentNode) return false;
+
+        if (!document.getElementById('tm-prog-css')) {
+            const st = document.createElement('style'); st.id = 'tm-prog-css'; st.textContent = CSS; document.head.appendChild(st);
+        }
+
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.id = 'tm-prog-kapan-btn';
+        b.textContent = 'Kapandı Olarak Aktar';
+        b.title = 'Sayfada işlem yapmadan bilgileri "Kapandı" olarak programa kopyalar';
+        b.style.cssText = 'background:#16a34a!important;border:1px solid #16a34a!important;color:#fff!important;' +
+            'display:inline-flex!important;align-items:center;height:32px;padding:0 14px;font-size:12.5px;font-weight:600;' +
+            'border-radius:6px;cursor:pointer;margin:0 8px 0 0!important;white-space:nowrap;' +
+            'box-shadow:0 3px 10px rgba(22,163,74,.28);vertical-align:middle;';
+        b.addEventListener('click', (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            kapandiAktar(b);
+        });
+
+        // "Ekran Görüntüsü Al" butonunun hemen soluna yerleştir
+        const cs = getComputedStyle(resimBtn);
+        if (cs.position === 'fixed' || cs.position === 'absolute') {
+            // Sabit konumluysa onun hemen soluna sabit koy
+            b.style.position = cs.position;
+            b.style.bottom = cs.bottom;
+            b.style.zIndex = cs.zIndex || '2147483640';
+            const r = resimBtn.getBoundingClientRect();
+            b.style.right = (window.innerWidth - r.left + 8) + 'px';
+            document.body.appendChild(b);
+        } else {
+            resimBtn.parentNode.insertBefore(b, resimBtn);
+        }
+        return true;
+    }
+
+    if (window.__TM_TEST__) {
+        window.__tmProg = { sade, ozetOku, secimOku, durumOku, payloadOlustur, onayla, butonEkle, tarihNormal, yakinGiris, AYAR };
+        return;
+    }
+    let deneme = 0;
+    const zamanlayici = setInterval(() => {
+        deneme++;
+        if (butonEkle()) {
+            clearInterval(zamanlayici);
+        } else if (deneme > 8 && kapandiButonEkle()) {
+            // İlk ~2 saniye #yeniDurum gelmediyse kapalı dosya sayıp butonu ekle
+            clearInterval(zamanlayici);
+        } else if (deneme > AYAR.yoklamaDeneme) {
+            clearInterval(zamanlayici);
+        }
+    }, AYAR.yoklamaMs);
+            }
+   /* ===================================================================================
+   İHBAR TAKİP PROGRAMI – "Listeyi programa aktar" butonu         (atama/list.sbm)
+   GEÇİCİ: eski ihbarları programda takip etmek için. Ekranda görünen satırları okur,
+   yeni sorgu atmaz. Programda ana PC açıkken kullan.
+   NEREYE: mevcut scriptinin sonuna (kendi sayfa kontrolü var, ayrı if gerekmez).
+   =================================================================================== */
+			/*if (loc("atama/list.sbm")) {
+
+    if (!/hasarEksper\/atama\/list/i.test(location.pathname)) return;
+    const ONEK = 'IHBARLISTE|v1|';
+    const sade = (s) => String(s == null ? '' : s).toLocaleLowerCase('tr').normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '').replace(/ı/g, 'i').replace(/\s+/g, ' ').trim();
+    const tarih = (t) => {
+        t = String(t || ''); let m = t.match(/(\d{4})-(\d{2})-(\d{2})/); if (m) return m[3] + '.' + m[2] + '.' + m[1];
+        m = t.match(/(\d{2})[./](\d{2})[./](\d{4})/); return m ? m[1] + '.' + m[2] + '.' + m[3] : '';
+    };
+    // sütun başlığı -> alan.  (başlıkta bu kelimeler geçerse eşleşir)
+    const ESLE = [
+        ['ref', ['talep islem ref', 'talep ref', 'ref no', 'talep no']],
+        ['hasar_no', ['hasar dosya no', 'hasar no', 'dosya no']],
+        ['plaka', ['plaka']],
+        ['sirket', ['sigorta sirketi', 'sirket']],
+        ['urun', ['urun']],
+        ['atama_tarihi', ['atama tarihi']],
+        ['durum', ['atama durumu', 'durum']],
+        ['marka_model', ['marka model', 'marka']],
+        ['not', ['not']],
+        ['telefon', ['telefon']],
+        ['il', ['il']], ['ilce', ['ilce']]
+    ];
+    const hucre = (td) => {
+        const g = td.querySelector('input,textarea,select');
+        return (g ? (g.tagName === 'SELECT' ? (g.options[g.selectedIndex] || {}).text : g.value) : td.textContent || '').replace(/\s+/g, ' ').trim();
+    };
+
+    function tabloOku() {
+        const tablolar = [...document.querySelectorAll('table')];
+        let en = null, enPuan = 0;
+        for (const t of tablolar) {
+            const baslik = [...t.querySelectorAll('thead th, tr:first-child th')].map((x) => sade(x.textContent));
+            const puan = baslik.filter((b) => /plaka|hasar dosya|ref/.test(b)).length * 10 + t.querySelectorAll('tbody tr').length;
+            if (puan > enPuan) { enPuan = puan; en = t; }
+        }
+        if (!en) return { hata: 'Liste tablosu bulunamadı.' };
+        const basliklar = [...en.querySelectorAll('thead th, tr:first-child th')].map((x) => sade(x.textContent));
+        const kolon = {};
+        ESLE.forEach(([alan, anahtarlar]) => {
+            const i = basliklar.findIndex((b, k) => !Object.values(kolon).includes(k) && anahtarlar.some((a) => b === a || b.includes(a)));
+            if (i >= 0) kolon[alan] = i;
+        });
+        if (kolon.ref === undefined) return { hata: 'Ref no sütunu bulunamadı. Başlıklar: ' + basliklar.join(' | ') };
+        const kayitlar = [];
+        en.querySelectorAll('tbody tr').forEach((tr) => {
+            const td = [...tr.children];
+            const v = (a) => (kolon[a] === undefined || !td[kolon[a]] ? '' : hucre(td[kolon[a]]));
+            const ref = v('ref').replace(/\D/g, '');
+            if (!/^\d{3,8}$/.test(ref)) return;
+            const k = { ref, plaka: v('plaka'), hasar_no: v('hasar_no'), durum: v('durum'),
+                sbm: { sirket: v('sirket'), urun: v('urun'), atama_tarihi: tarih(v('atama_tarihi')), marka_model: v('marka_model'), il: v('il'), ilce: v('ilce') },
+                takip: { not: v('not'), telefon: v('telefon') } };
+            ['sbm', 'takip'].forEach((b) => Object.keys(k[b]).forEach((x) => { if (!k[b][x]) delete k[b][x]; }));
+            kayitlar.push(k);
+        });
+        return { kayitlar, kolon, basliklar };
+    }
+
+    function bildir(yazi, tur) {
+        let kutu = document.getElementById('tm-liste-toast');
+        if (!kutu) { kutu = document.createElement('div'); kutu.id = 'tm-liste-toast'; kutu.style.cssText = 'position:fixed;top:14px;right:14px;z-index:2147483647;display:flex;flex-direction:column;gap:6px;font:13px -apple-system,"Segoe UI",Roboto,sans-serif'; document.body.appendChild(kutu); }
+        const o = document.createElement('div');
+        o.style.cssText = 'color:#fff;padding:9px 14px;border-radius:10px;max-width:460px;box-shadow:0 6px 18px rgba(0,0,0,.25);background:' + (tur === 'hata' ? '#b91c1c' : tur === 'ok' ? '#15803d' : '#1f2937');
+        o.textContent = yazi; kutu.appendChild(o); setTimeout(() => o.remove(), tur === 'hata' ? 9000 : 4000);
+    }
+
+    async function aktar() {
+        const o = tabloOku();
+        if (o.hata) { bildir(o.hata, 'hata'); return; }
+        if (!o.kayitlar.length) { bildir('Okunacak ihbar satırı yok. Başlıklar: ' + o.basliklar.join(' | '), 'hata'); return; }
+        const eslesmeyen = ESLE.map((e) => e[0]).filter((a) => o.kolon[a] === undefined);
+        const ilk = o.kayitlar[0];
+        if (!window.confirm(o.kayitlar.length + ' ihbar okundu.\nİlk satır: ' + ilk.ref + ' · ' + (ilk.plaka || '?') + ' · ' + (ilk.durum || '?') +
+            '\nBulunamayan sütunlar: ' + (eslesmeyen.join(', ') || 'yok') + '\n\nProgramın alması için ana PC\'de program açık olmalı.\nAktarılsın mı?')) return;
+        const metin = ONEK + JSON.stringify(o.kayitlar);
+        try {
+            if (navigator.clipboard && window.isSecureContext) await navigator.clipboard.writeText(metin);
+            else if (typeof GM_setClipboard === 'function') GM_setClipboard(metin);
+            else throw new Error('pano yok');
+            bildir(o.kayitlar.length + ' ihbar panoya kopyalandı, program alıyor…', 'ok');
+        } catch (e) { bildir('Panoya yazılamadı.', 'hata'); }
+    }
+
+    const ekle = () => {
+        if (document.getElementById('tm-liste-btn')) return;
+        const b = document.createElement('button');
+        b.id = 'tm-liste-btn'; b.type = 'button'; b.textContent = '📥 Listeyi programa aktar';
+        b.style.cssText = 'position:fixed;top:64px;right:16px;z-index:99999;height:34px;padding:0 14px;border:1px solid #16a34a;border-radius:9px;background:#16a34a;color:#fff;font:600 13px -apple-system,"Segoe UI",Roboto,sans-serif;cursor:pointer;box-shadow:0 3px 10px rgba(22,163,74,.3)';
+        b.addEventListener('click', aktar);
+        document.body.appendChild(b);
+    };
+    if (document.body) ekle(); else document.addEventListener('DOMContentLoaded', ekle);
+			}*/
         }
         if (SBM && (loc("trm-police/genelSorguEksper/sonuc")) || loc("trm-police/genelSorguEksper/sorguDetay")) {
             const JOB = 'ks_sbm_job';
@@ -12432,7 +12989,7 @@ if (tr) { const box = mkTxt(tr.value.trim()); box.style.flex = '1 1 auto'; box.s
             const pollTimer = setInterval(ensureButtonExists, INIT_POLL_MS);
             setTimeout(() => clearInterval(pollTimer), INIT_POLL_TIMEOUT_MS);
         }
-if (SBM && loc("online.sbm.org.tr/trm-ktt/giris/sonuc.sbm")) {
+		if (SBM && loc("online.sbm.org.tr/trm-ktt/giris/sonuc.sbm")) {
     console.log('[DR] blok çalıştı');
     const css = `
     .dr-wrap{max-width:900px;margin:18px auto;padding:0 12px;color-scheme:light;font-family:-apple-system,"Segoe UI",Roboto,sans-serif}
